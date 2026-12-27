@@ -13,9 +13,11 @@ import { GRAPHICS_PRESETS, type GraphicsQualityId } from './engine/GraphicsConfi
 import { InputManager } from './engine/InputManager.ts';
 import { LightingSystem } from './engine/LightingSystem.ts';
 import { ParticleSystem } from './engine/ParticleSystem.ts';
+import { PostProcessingPipeline } from './engine/PostProcessing.ts';
 import { RaceSession } from './engine/RaceSession.ts';
 import { RallyCarModel } from './engine/RallyCarModel.ts';
 import { ReflectionProbe } from './engine/ReflectionProbe.ts';
+import { SkidmarkSystem } from './engine/SkidmarkSystem.ts';
 import { StorageService, type StageDriverResult } from './engine/StorageService.ts';
 import { WeatherSystem } from './engine/WeatherSystem.ts';
 import { DIFFICULTY_PRESETS, type DifficultyId } from './physics/DifficultyConfig.ts';
@@ -51,6 +53,7 @@ function bootstrap(): void {
   let pbrLibrary!: PbrMaterialLibrary;
   let stage!: SplineRallyStage;
   let reflectionProbe!: ReflectionProbe;
+  let postProcessing!: PostProcessingPipeline;
   let weather!: WeatherSystem;
   let chaseCamera!: ChaseCamera;
   let hud!: HudController;
@@ -58,7 +61,9 @@ function bootstrap(): void {
 
   const carModels: RallyCarModel[] = [];
   const particles = new ParticleSystem();
+  const skidmarks = new SkidmarkSystem();
   const wheelContactPos = new THREE.Vector3();
+  const carUpNormal = new THREE.Vector3();
 
   let currentMode: GameMode = 'single';
   let currentBiome: BiomeId = 'winter';
@@ -114,7 +119,7 @@ function bootstrap(): void {
       // Biome snowfall / rain streaks around active camera
       weather.update(dt, elapsed, engine.camera.position);
 
-      // Staggered 256px CubeCamera update (every 4 frames in High, every 2 frames in Ultra)
+      // Staggered CubeCamera update (256px every 4 frames in High, 512px every 2 frames in Ultra)
       reflectionProbe.update(
         engine.renderer,
         engine.scene,
@@ -124,8 +129,37 @@ function bootstrap(): void {
         playerState.z
       );
 
-      // Emit surface-matched snow / desert dust / mud spray for all 6 cars
+      // Emit surface-matched snow / desert dust / mud spray & persistent 3D tire ruts
       if (overlayMode === 'none') {
+        const playerSpeedMs = Math.hypot(playerState.vx, playerState.vz);
+        carUpNormal.set(0, 1, 0).applyQuaternion(carModels[0]!.root.quaternion).normalize();
+        const isLooseTerrain =
+          playerState.surface.id === 'snow' ||
+          playerState.surface.id === 'sand' ||
+          playerState.surface.id === 'deep_sand' ||
+          playerState.surface.id === 'mud';
+        for (let w = 0; w < 4; w++) {
+          const slip = playerState.wheelSlip[w]!;
+          const shouldStamp =
+            playerSpeedMs > 2.2 &&
+            (slip > 0.28 ||
+              playerState.isDrifting ||
+              playerState.handbrakeActive ||
+              (isLooseTerrain && playerSpeedMs > 8.5));
+          carModels[0]!.getWheelContactWorldPosition(w, wheelContactPos);
+          skidmarks.recordWheel(
+            w,
+            wheelContactPos.x,
+            wheelContactPos.y,
+            wheelContactPos.z,
+            carUpNormal.x,
+            carUpNormal.y,
+            carUpNormal.z,
+            shouldStamp,
+            playerState.surface.id
+          );
+        }
+
         dustAccumulator += dt;
         if (dustAccumulator >= 0.032) {
           dustAccumulator = 0;
@@ -206,13 +240,35 @@ function bootstrap(): void {
     },
   });
 
-  // 2. Initialize Step 2-5 Graphics & Car Models
+  // 2. Initialize Photorealistic Graphics, HDR Post-Processing & Car Models
   lighting = new LightingSystem(engine.scene, engine.renderer);
   weather = new WeatherSystem();
 
   const initialPreset = GRAPHICS_PRESETS[initialSettings.graphicsQuality];
   pbrLibrary = new PbrMaterialLibrary(initialPreset.textureResolution, engine.maxAnisotropy);
-  reflectionProbe = new ReflectionProbe(engine.renderer, initialPreset.reflectionUpdateInterval);
+  reflectionProbe = new ReflectionProbe(
+    engine.renderer,
+    initialPreset.reflectionUpdateInterval,
+    initialPreset.reflectionResolution
+  );
+  const vp = engine.getViewportSize();
+  postProcessing = new PostProcessingPipeline(
+    engine.renderer,
+    engine.scene,
+    engine.camera,
+    vp.width,
+    vp.height,
+    engine.isMobileCoarse
+  );
+  postProcessing.applyQuality({
+    enabled: initialPreset.postProcessingEnabled,
+    bloomStrength: initialPreset.bloomStrength,
+    sharpenStrength: initialPreset.sharpenStrength,
+  });
+  engine.setRenderPipeline(
+    () => postProcessing.render(),
+    (w, h, dpr) => postProcessing.setSize(w, h, dpr)
+  );
   chaseCamera = new ChaseCamera(engine.camera);
 
   for (const profile of ALL_RACER_PROFILES) {
@@ -226,6 +282,7 @@ function bootstrap(): void {
   }
 
   engine.scene.add(particles.mesh);
+  engine.scene.add(skidmarks.mesh);
   engine.scene.add(weather.group);
 
   // 3. Graphics, Stage & Overlay Lifecycle Helpers
@@ -233,6 +290,16 @@ function bootstrap(): void {
     const preset = GRAPHICS_PRESETS[quality];
     storage.updateSettings({ graphicsQuality: quality });
     reflectionProbe.setUpdateInterval(preset.reflectionUpdateInterval);
+    const envMapChanged = reflectionProbe.setResolution(preset.reflectionResolution);
+    if (envMapChanged) {
+      for (const m of carModels) m.setEnvironmentMap(reflectionProbe.envMap);
+      stage?.setEnvironmentMap(reflectionProbe.envMap);
+    }
+    postProcessing.applyQuality({
+      enabled: preset.postProcessingEnabled,
+      bloomStrength: preset.bloomStrength,
+      sharpenStrength: preset.sharpenStrength,
+    });
     if (stage) {
       stage.applyGraphicsPreset(preset);
       const ps = raceSession.getPlayer().physics.state;
@@ -276,6 +343,8 @@ function bootstrap(): void {
       engine.scene.remove(stage.group);
       stage.dispose();
     }
+    skidmarks.clear();
+    particles.clear();
 
     const preset = GRAPHICS_PRESETS[storage.getSettings().graphicsQuality];
     const nextStage = new SplineRallyStage(biome, pbrLibrary, engine.isMobileCoarse);
@@ -558,10 +627,12 @@ function bootstrap(): void {
       lighting.dispose();
       weather.dispose();
       reflectionProbe.dispose();
+      postProcessing.dispose();
       stage?.dispose();
       pbrLibrary.dispose();
       input.dispose();
       particles.dispose();
+      skidmarks.dispose();
     });
   }
 }

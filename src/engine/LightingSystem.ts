@@ -24,67 +24,67 @@ const LIGHTING_PRESETS: Record<LightingPresetId, LightingPresetConfig> = {
   winter: {
     id: 'winter',
     label: 'Winterlicht',
-    sunColor: 0xe2f0ff,
-    sunIntensity: 2.35,
-    sunOffset: [46, 36, 42],
-    hemiSkyColor: 0xc2daf2,
-    hemiGroundColor: 0xa0b7cc,
-    hemiIntensity: 0.96,
-    fogColor: 0xc4d5e4,
-    fogDensity: 0.0046,
-    exposure: 1.04,
+    sunColor: 0xe6f2ff,
+    sunIntensity: 2.45,
+    sunOffset: [46, 34, 42],
+    hemiSkyColor: 0xc4ddf4,
+    hemiGroundColor: 0xa2b9ce,
+    hemiIntensity: 0.92,
+    fogColor: 0xc6d7e6,
+    fogDensity: 0.0042,
+    exposure: 1.03,
     headlightMultiplier: 0.95,
     sky: {
-      topColor: 0x3b638f,
-      horizonColor: 0xc9dae8,
+      topColor: 0x355e8a,
+      horizonColor: 0xcbdbe9,
       groundColor: 0x9ab0c4,
-      sunColor: 0xedf6ff,
-      cloudColor: 0xe6eff7,
-      sunDirection: [46, 36, 42],
+      sunColor: 0xf2f8ff,
+      cloudColor: 0xe8f0f8,
+      sunDirection: [46, 34, 42],
     },
   },
   desert: {
     id: 'desert',
     label: 'Wüstensonne',
     sunColor: 0xffd599,
-    sunIntensity: 3.15,
+    sunIntensity: 3.2,
     // Low-angle desert sun for long dramatic shadows across dunes and car!
-    sunOffset: [78, 22, 36],
+    sunOffset: [78, 21, 36],
     hemiSkyColor: 0xbcd4eb,
-    hemiGroundColor: 0xb5864c,
-    hemiIntensity: 0.78,
+    hemiGroundColor: 0xb8894e,
+    hemiIntensity: 0.74,
     fogColor: 0xd8bd98,
-    fogDensity: 0.0024,
-    exposure: 1.05,
+    fogDensity: 0.0022,
+    exposure: 1.04,
     headlightMultiplier: 0.55,
     sky: {
-      topColor: 0x1e5696,
-      horizonColor: 0xe3c296,
+      topColor: 0x1b5292,
+      horizonColor: 0xe5c396,
       groundColor: 0x997347,
       sunColor: 0xffd18a,
       cloudColor: 0xf7e4c8,
-      sunDirection: [78, 22, 36],
+      sunDirection: [78, 21, 36],
     },
   },
   mud_forest: {
     id: 'mud_forest',
     label: 'Regenwald',
-    sunColor: 0xaabbc8,
-    sunIntensity: 1.35,
+    sunColor: 0xb2c3d0,
+    sunIntensity: 1.45,
     sunOffset: [32, 46, -28],
-    hemiSkyColor: 0x6c7f8c,
-    hemiGroundColor: 0x332b22,
-    hemiIntensity: 0.82,
-    fogColor: 0x5c6970,
-    fogDensity: 0.0068,
-    exposure: 0.98,
-    headlightMultiplier: 1.95,
+    hemiSkyColor: 0x708492,
+    hemiGroundColor: 0x352c22,
+    hemiIntensity: 0.84,
+    fogColor: 0x5d6a72,
+    fogDensity: 0.0062,
+    exposure: 1.0,
+    headlightMultiplier: 2.0,
     sky: {
       topColor: 0x36434d,
-      horizonColor: 0x67757d,
+      horizonColor: 0x6b7982,
       groundColor: 0x2a2f2b,
-      sunColor: 0xbdcad4,
-      cloudColor: 0x55626b,
+      sunColor: 0xc2d0da,
+      cloudColor: 0x586670,
       sunDirection: [32, 46, -28],
     },
   },
@@ -92,22 +92,22 @@ const LIGHTING_PRESETS: Record<LightingPresetId, LightingPresetConfig> = {
     id: 'dusk',
     label: 'Dämmerung',
     sunColor: 0xff8d52,
-    sunIntensity: 1.45,
-    sunOffset: [-64, 16, -42],
+    sunIntensity: 1.55,
+    sunOffset: [-64, 15, -42],
     hemiSkyColor: 0x455f8c,
     hemiGroundColor: 0x242129,
-    hemiIntensity: 0.56,
+    hemiIntensity: 0.54,
     fogColor: 0x303c52,
-    fogDensity: 0.0038,
-    exposure: 0.96,
-    headlightMultiplier: 2.1,
+    fogDensity: 0.0036,
+    exposure: 0.98,
+    headlightMultiplier: 2.2,
     sky: {
       topColor: 0x0f1d38,
       horizonColor: 0x87545a,
       groundColor: 0x1b202b,
       sunColor: 0xff9d66,
       cloudColor: 0x7c6070,
-      sunDirection: [-64, 16, -42],
+      sunDirection: [-64, 15, -42],
     },
   },
 };
@@ -117,11 +117,11 @@ const SHADOW_MAP_SIZE = 2048;
 const SHADOW_FRUSTUM_HALF = 28;
 
 /**
- * Dynamic rally lighting rig:
+ * Photorealistic rally lighting rig:
  * - Sun DirectionalLight with 2048x2048 PCFSoftShadowMap & texel-snapped following frustum
+ * - Real-time PMREMGenerator HDR Image-Based Lighting (scene.environment) prefiltered from the atmospheric SkyDome
  * - Surface-adaptive HemisphereLight for realistic sky/ground bounce
- * - Biome-tailored atmospheres (Winter Cold Fog, Low-Angle Desert Sun, Overcast Rainy Forest)
- *   plus optional Dusk override, synchronized with ACESFilmicToneMapping and SkyDome.
+ * - Biome-tailored atmospheres synchronized with ACESFilmicToneMapping and SkyDome.
  */
 export class LightingSystem {
   public readonly sunLight: THREE.DirectionalLight;
@@ -130,6 +130,11 @@ export class LightingSystem {
 
   private readonly scene: THREE.Scene;
   private readonly renderer: THREE.WebGLRenderer;
+  private readonly pmremGenerator: THREE.PMREMGenerator;
+  private readonly iblScene: THREE.Scene;
+  private readonly iblSky: SkyDomeHandle;
+  private envRenderTarget: THREE.WebGLRenderTarget | null = null;
+
   private readonly targetGroundBounce = new THREE.Color(0xa0b7cc);
   private readonly sunOffset = new THREE.Vector3();
 
@@ -138,6 +143,12 @@ export class LightingSystem {
   constructor(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
     this.scene = scene;
     this.renderer = renderer;
+
+    this.pmremGenerator = new THREE.PMREMGenerator(renderer);
+    this.pmremGenerator.compileEquirectangularShader();
+    this.iblScene = new THREE.Scene();
+    this.iblSky = createSkyDome(this.preset.sky);
+    this.iblScene.add(this.iblSky.mesh);
 
     this.hemiLight = new THREE.HemisphereLight(
       this.preset.hemiSkyColor,
@@ -158,9 +169,9 @@ export class LightingSystem {
     this.sunLight.shadow.camera.right = SHADOW_FRUSTUM_HALF;
     this.sunLight.shadow.camera.top = SHADOW_FRUSTUM_HALF;
     this.sunLight.shadow.camera.bottom = -SHADOW_FRUSTUM_HALF;
-    this.sunLight.shadow.bias = -0.0004;
-    this.sunLight.shadow.normalBias = 0.025;
-    this.sunLight.shadow.radius = 2.0;
+    this.sunLight.shadow.bias = -0.00035;
+    this.sunLight.shadow.normalBias = 0.022;
+    this.sunLight.shadow.radius = 2.2;
 
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
@@ -211,6 +222,7 @@ export class LightingSystem {
     this.renderer.toneMappingExposure = p.exposure;
 
     this.skyDome.applyPalette(p.sky);
+    this.rebuildEnvironmentIBL(p.sky);
   }
 
   public setSurfaceBounceColor(hex: number, dt: number): void {
@@ -249,5 +261,18 @@ export class LightingSystem {
 
   public dispose(): void {
     this.skyDome.dispose();
+    this.iblSky.dispose();
+    this.envRenderTarget?.dispose();
+    this.pmremGenerator.dispose();
+  }
+
+  private rebuildEnvironmentIBL(sky: SkyPalette): void {
+    this.iblSky.applyPalette(sky);
+    const nextTarget = this.pmremGenerator.fromScene(this.iblScene, 0.025);
+    if (this.envRenderTarget) {
+      this.envRenderTarget.dispose();
+    }
+    this.envRenderTarget = nextTarget;
+    this.scene.environment = nextTarget.texture;
   }
 }

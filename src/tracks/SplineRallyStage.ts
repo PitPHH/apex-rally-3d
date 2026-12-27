@@ -6,6 +6,18 @@ import {
 } from '../shaders/ParallaxTerrainMaterial.ts';
 import type { PbrMaterialLibrary } from '../shaders/PbrMaterialLibrary.ts';
 import type { TextureResolution } from '../shaders/PbrTextureGenerator.ts';
+import {
+  buildDesertScrubGeometry,
+  buildMountainHorizonRing,
+  buildOrganicConiferCanopyGeometry,
+  buildOrganicSandstoneRockGeometry,
+  buildOrganicTrunkGeometry,
+  createBarkTexture,
+  createChevronBoardTexture,
+  createPineFoliageTexture,
+  createSandstoneTexture,
+  createStartBannerTexture,
+} from './BiomePropFactory.ts';
 import { TRACK_DEFINITIONS } from './TrackDefinitions.ts';
 import { TrackSpatialIndex } from './TrackSpatialIndex.ts';
 import type { BiomeId, TrackDefinition, TrackFrame, Vec3Tuple } from './TrackTypes.ts';
@@ -23,7 +35,7 @@ function seededRandom(seed: number): () => number {
 /**
  * Full 3D closed-spline rally stage built with THREE.CatmullRomCurve3,
  * Step 2 PBR + Parallax Occlusion Mapping road/shoulder meshes, reflective ice/water hazards,
- * checkpoints, and instanced biome scenery (Winter, Desert, Mud Forest).
+ * checkpoints, organic multi-tier biome scenery, and 360-degree displaced mountain horizons.
  */
 export class SplineRallyStage {
   public readonly definition: TrackDefinition;
@@ -36,6 +48,7 @@ export class SplineRallyStage {
   private readonly reflectiveMaterials: THREE.MeshPhysicalMaterial[] = [];
   private readonly disposableGeometries: THREE.BufferGeometry[] = [];
   private readonly disposableMaterials: THREE.Material[] = [];
+  private readonly disposableTextures: THREE.Texture[] = [];
   private readonly checkpointBeacons: THREE.MeshStandardMaterial[] = [];
 
   private activeCheckpointHighlight = 1;
@@ -141,6 +154,7 @@ export class SplineRallyStage {
     for (const h of this.pomMaterials) h.dispose();
     for (const g of this.disposableGeometries) g.dispose();
     for (const m of this.disposableMaterials) m.dispose();
+    for (const t of this.disposableTextures) t.dispose();
   }
 
   /**
@@ -333,7 +347,7 @@ export class SplineRallyStage {
     const texSet = this.pbrLibrary.getTextureSet(primarySurface.textureSet);
 
     const floorSize = 900;
-    const floorGeo = new THREE.PlaneGeometry(floorSize, floorSize, 44, 44);
+    const floorGeo = new THREE.PlaneGeometry(floorSize, floorSize, 72, 72);
     floorGeo.rotateX(-Math.PI / 2);
 
     // Sculpt gentle hills outside the track corridor while keeping the track footprint clear below road height
@@ -480,50 +494,77 @@ export class SplineRallyStage {
     const n = frames.length;
 
     const steelMat = new THREE.MeshStandardMaterial({
-      color: 0x1f2937,
-      metalness: 0.65,
-      roughness: 0.35,
+      color: 0x1e293b,
+      metalness: 0.78,
+      roughness: 0.28,
     });
-    const bannerColor =
-      def.id === 'winter' ? 0x0369a1 : def.id === 'desert' ? 0xb45309 : 0x166534;
+    const bannerTex = createStartBannerTexture(def.name, def.id);
+    this.disposableTextures.push(bannerTex);
+
     const bannerMat = new THREE.MeshStandardMaterial({
-      color: bannerColor,
-      roughness: 0.4,
-      metalness: 0.15,
+      map: bannerTex,
+      roughness: 0.38,
+      metalness: 0.1,
     });
     const accentMat = new THREE.MeshStandardMaterial({
       color: 0xf59e0b,
-      roughness: 0.35,
+      roughness: 0.32,
+      metalness: 0.25,
     });
-    this.disposableMaterials.push(steelMat, bannerMat, accentMat);
+    const floodlightMat = new THREE.MeshStandardMaterial({
+      color: 0xfff8e7,
+      emissive: 0xfff3cc,
+      emissiveIntensity: 2.2,
+      roughness: 0.15,
+    });
+    this.disposableMaterials.push(steelMat, bannerMat, accentMat, floodlightMat);
 
-    // 1. Start/Finish Gantry at frame 0
+    // 1. Start/Finish Gantry at frame 0 with WRC Banner & Floodlights
     const f0 = frames[0]!;
     const gantry = new THREE.Group();
     gantry.position.set(f0.x, f0.y, f0.z);
     gantry.rotation.y = Math.atan2(-f0.tx, -f0.tz);
 
     const span = def.roadHalfWidthM + 1.1;
+    const pillarGeo = new THREE.BoxGeometry(0.45, 5.9, 0.45);
+    const footGeo = new THREE.BoxGeometry(0.85, 0.4, 0.85);
+    const headerGeo = new THREE.BoxGeometry(span * 2 + 0.85, 1.35, 0.56);
+    const trimGeo = new THREE.BoxGeometry(span * 2 + 0.92, 0.16, 0.6);
+    const lampGeo = new THREE.BoxGeometry(0.55, 0.18, 0.22);
+    this.disposableGeometries.push(pillarGeo, footGeo, headerGeo, trimGeo, lampGeo);
+
     for (const side of [-span, span]) {
-      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.45, 5.8, 0.45), steelMat);
-      pillar.position.set(side, 2.9, 0);
+      const pillar = new THREE.Mesh(pillarGeo, steelMat);
+      pillar.position.set(side, 2.95, 0);
       pillar.castShadow = true;
       gantry.add(pillar);
+
+      const foot = new THREE.Mesh(footGeo, steelMat);
+      foot.position.set(side, 0.2, 0);
+      gantry.add(foot);
     }
 
-    const header = new THREE.Mesh(new THREE.BoxGeometry(span * 2 + 0.8, 1.2, 0.55), bannerMat);
-    header.position.set(0, 5.25, 0);
+    const header = new THREE.Mesh(headerGeo, bannerMat);
+    header.position.set(0, 5.3, 0);
     header.castShadow = true;
     gantry.add(header);
 
-    const trim = new THREE.Mesh(new THREE.BoxGeometry(span * 2 + 0.86, 0.18, 0.58), accentMat);
-    trim.position.set(0, 4.65, 0);
+    const trim = new THREE.Mesh(trimGeo, accentMat);
+    trim.position.set(0, 4.58, 0);
     gantry.add(trim);
+
+    // Overhead rally gantry floodlights (glow softly under HDR Bloom)
+    for (let lx = -span + 2.0; lx <= span - 2.0; lx += 3.2) {
+      const lamp = new THREE.Mesh(lampGeo, floodlightMat);
+      lamp.position.set(lx, 6.02, 0.26);
+      lamp.rotation.x = 0.28;
+      gantry.add(lamp);
+    }
     this.group.add(gantry);
 
     // 2. Checkpoint Beacons around the loop (index 0 = start, 1..N-1 = intermediate gates)
-    const pylonGeo = new THREE.CylinderGeometry(0.14, 0.22, 3.2, 8);
-    const bulbGeo = new THREE.SphereGeometry(0.28, 10, 8);
+    const pylonGeo = new THREE.CylinderGeometry(0.13, 0.22, 3.2, 10);
+    const bulbGeo = new THREE.SphereGeometry(0.26, 12, 10);
     this.disposableGeometries.push(pylonGeo, bulbGeo);
 
     for (let cp = 0; cp < def.checkpointCount; cp++) {
@@ -532,7 +573,7 @@ export class SplineRallyStage {
       const bulbMat = new THREE.MeshStandardMaterial({
         color: 0xffffff,
         emissive: isNext ? 0x10b981 : 0xf59e0b,
-        emissiveIntensity: isNext ? 3.2 : 0.45,
+        emissiveIntensity: isNext ? 2.6 : 0.45,
         roughness: 0.2,
       });
       this.checkpointBeacons.push(bulbMat);
@@ -562,15 +603,23 @@ export class SplineRallyStage {
     const frames = this.spatial.frames;
     const def = this.definition;
 
-    const postGeo = new THREE.CylinderGeometry(0.05, 0.05, 1.4, 6);
-    const boardGeo = new THREE.BoxGeometry(1.4, 0.78, 0.1);
-    const postMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.6 });
-    const redBoardMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.45 });
-    const yellowBoardMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.45 });
-    this.disposableGeometries.push(postGeo, boardGeo);
-    this.disposableMaterials.push(postMat, redBoardMat, yellowBoardMat);
+    const postGeo = new THREE.CylinderGeometry(0.05, 0.055, 1.45, 8);
+    const boardGeo = new THREE.BoxGeometry(1.55, 0.82, 0.09);
+    const postMat = new THREE.MeshStandardMaterial({
+      color: 0x475569,
+      metalness: 0.55,
+      roughness: 0.45,
+    });
+    const chevronTex = createChevronBoardTexture(def.id === 'desert');
+    this.disposableTextures.push(chevronTex);
 
-    const signMat = def.id === 'desert' ? yellowBoardMat : redBoardMat;
+    const signMat = new THREE.MeshStandardMaterial({
+      map: chevronTex,
+      roughness: 0.34,
+      metalness: 0.08,
+    });
+    this.disposableGeometries.push(postGeo, boardGeo);
+    this.disposableMaterials.push(postMat, signMat);
 
     for (let i = 0; i < frames.length; i += 8) {
       const f = frames[i]!;
@@ -585,11 +634,11 @@ export class SplineRallyStage {
       sign.lookAt(f.x - f.tx * 12, f.y + 1.0, f.z - f.tz * 12);
 
       const post = new THREE.Mesh(postGeo, postMat);
-      post.position.y = 0.7;
+      post.position.y = 0.72;
       sign.add(post);
 
       const board = new THREE.Mesh(boardGeo, signMat);
-      board.position.y = 1.38;
+      board.position.y = 1.4;
       board.castShadow = true;
       sign.add(board);
 
@@ -598,8 +647,8 @@ export class SplineRallyStage {
   }
 
   /**
-   * Populates each biome with instanced 3D scenery (Nadelbäume, Wüstenfelsen/Dünen, dichter Regenwald)
-   * using InstancedMesh so 200+ objects render in just 2–3 draw calls on iPhone Safari.
+   * Populates each biome with organic, textured instanced 3D scenery (multi-tier drooping conifers,
+   * stratified sandstone boulders & scrub) plus a continuous 360-degree displaced mountain range ring.
    */
   private buildBiomeScenery(): void {
     const def = this.definition;
@@ -618,35 +667,39 @@ export class SplineRallyStage {
     };
 
     const dummy = new THREE.Object3D();
+    const tintColor = new THREE.Color();
 
     if (def.id === 'winter' || def.id === 'mud_forest') {
-      // Coniferous pine trees (snow-capped in Winter, deep misty green in Mud Forest)
-      const count = def.id === 'winter' ? 210 : 250;
-      const trunkGeo = new THREE.CylinderGeometry(0.18, 0.32, 2.4, 6);
-      const lowerConeGeo = new THREE.ConeGeometry(2.1, 4.8, 7);
-      const upperConeGeo = new THREE.ConeGeometry(1.5, 4.2, 7);
+      const isWinter = def.id === 'winter';
+      const count = isWinter ? 225 : 260;
 
-      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x423022, roughness: 0.92 });
-      const foliageLowerMat = new THREE.MeshStandardMaterial({
-        color: def.id === 'winter' ? 0x224236 : 0x1b3a24,
-        roughness: 0.88,
-        flatShading: true,
+      const trunkGeo = buildOrganicTrunkGeometry();
+      const canopyGeo = buildOrganicConiferCanopyGeometry(isWinter);
+      const barkTex = createBarkTexture();
+      const foliageTex = createPineFoliageTexture(isWinter);
+      this.disposableTextures.push(barkTex, foliageTex);
+
+      const trunkMat = new THREE.MeshStandardMaterial({
+        map: barkTex,
+        roughness: isWinter ? 0.88 : 0.78,
+        metalness: 0.02,
       });
-      const foliageUpperMat = new THREE.MeshStandardMaterial({
-        color: def.id === 'winter' ? 0xdbeaf7 : 0x244a2e,
-        roughness: def.id === 'winter' ? 0.78 : 0.86,
-        flatShading: true,
+      const canopyMat = new THREE.MeshStandardMaterial({
+        map: foliageTex,
+        vertexColors: true,
+        roughness: isWinter ? 0.78 : 0.72,
+        metalness: 0.02,
       });
 
-      this.disposableGeometries.push(trunkGeo, lowerConeGeo, upperConeGeo);
-      this.disposableMaterials.push(trunkMat, foliageLowerMat, foliageUpperMat);
+      this.disposableGeometries.push(trunkGeo, canopyGeo);
+      this.disposableMaterials.push(trunkMat, canopyMat);
 
       const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, count);
-      const lowers = new THREE.InstancedMesh(lowerConeGeo, foliageLowerMat, count);
-      const uppers = new THREE.InstancedMesh(upperConeGeo, foliageUpperMat, count);
+      const canopies = new THREE.InstancedMesh(canopyGeo, canopyMat, count);
       trunks.castShadow = true;
-      lowers.castShadow = true;
-      uppers.castShadow = true;
+      trunks.receiveShadow = true;
+      canopies.castShadow = true;
+      canopies.receiveShadow = true;
 
       let placed = 0;
       const clearance = def.wallHalfWidthM + 3.2;
@@ -654,55 +707,57 @@ export class SplineRallyStage {
       for (let attempt = 0; attempt < count * 5 && placed < count; attempt++) {
         const f = frames[Math.floor(rand() * frames.length)]!;
         const side = rand() < 0.5 ? -1 : 1;
-        const dist = clearance + rand() * (def.id === 'mud_forest' ? 26 : 36);
+        const dist = clearance + rand() * (isWinter ? 40 : 28);
         const px = f.x + f.rx * side * dist + (rand() - 0.5) * 6;
         const pz = f.z + f.rz * side * dist + (rand() - 0.5) * 6;
 
         if (!isClearOfTrack(px, pz, clearance)) continue;
 
-        const scale = 0.78 + rand() * 0.95;
-        const baseY = f.y - 0.4 - Math.min(2.2, (dist - clearance) * 0.05);
+        const scaleH = 0.78 + rand() * 1.02;
+        const scaleW = scaleH * (0.85 + rand() * 0.28);
+        const baseY = f.y - 0.45 - Math.min(2.4, (dist - clearance) * 0.05);
         const rotY = rand() * Math.PI * 2;
+        const leanX = (rand() - 0.5) * 0.07;
+        const leanZ = (rand() - 0.5) * 0.07;
 
-        dummy.position.set(px, baseY + 1.2 * scale, pz);
-        dummy.rotation.set(0, rotY, 0);
-        dummy.scale.setScalar(scale);
+        dummy.position.set(px, baseY, pz);
+        dummy.rotation.set(leanX, rotY, leanZ);
+        dummy.scale.set(scaleW, scaleH, scaleW);
         dummy.updateMatrix();
         trunks.setMatrixAt(placed, dummy.matrix);
+        canopies.setMatrixAt(placed, dummy.matrix);
 
-        dummy.position.set(px, baseY + 3.8 * scale, pz);
-        dummy.updateMatrix();
-        lowers.setMatrixAt(placed, dummy.matrix);
-
-        dummy.position.set(px, baseY + 6.4 * scale, pz);
-        dummy.updateMatrix();
-        uppers.setMatrixAt(placed, dummy.matrix);
+        // Subtle organic brightness/hue variance across the forest
+        const shade = 0.86 + rand() * 0.24;
+        tintColor.setRGB(shade, shade * (0.98 + rand() * 0.05), shade);
+        canopies.setColorAt(placed, tintColor);
 
         placed++;
       }
 
       trunks.count = placed;
-      lowers.count = placed;
-      uppers.count = placed;
+      canopies.count = placed;
       trunks.instanceMatrix.needsUpdate = true;
-      lowers.instanceMatrix.needsUpdate = true;
-      uppers.instanceMatrix.needsUpdate = true;
-      this.group.add(trunks, lowers, uppers);
+      canopies.instanceMatrix.needsUpdate = true;
+      if (canopies.instanceColor) canopies.instanceColor.needsUpdate = true;
+      this.group.add(trunks, canopies);
     } else {
-      // Desert Biome: sandstone monolith rocks, boulders & hardy desert scrub
-      const rockCount = 150;
-      const rockGeo = new THREE.DodecahedronGeometry(2.2, 0);
+      // Desert Biome: organically displaced stratified sandstone boulders & desert scrub
+      const rockCount = 165;
+      const rockGeo = buildOrganicSandstoneRockGeometry();
+      const rockTex = createSandstoneTexture();
+      this.disposableTextures.push(rockTex);
+
       const rockMat = new THREE.MeshStandardMaterial({
-        color: 0xa66b3c,
-        roughness: 0.9,
+        map: rockTex,
+        vertexColors: true,
+        roughness: 0.88,
         metalness: 0.04,
-        flatShading: true,
       });
-      const scrubGeo = new THREE.DodecahedronGeometry(0.65, 0);
+      const scrubGeo = buildDesertScrubGeometry();
       const scrubMat = new THREE.MeshStandardMaterial({
-        color: 0x6b6d38,
-        roughness: 0.94,
-        flatShading: true,
+        color: 0x626b36,
+        roughness: 0.92,
       });
       this.disposableGeometries.push(rockGeo, scrubGeo);
       this.disposableMaterials.push(rockMat, scrubMat);
@@ -711,6 +766,7 @@ export class SplineRallyStage {
       const scrubs = new THREE.InstancedMesh(scrubGeo, scrubMat, rockCount);
       rocks.castShadow = true;
       rocks.receiveShadow = true;
+      scrubs.castShadow = true;
 
       let placedRocks = 0;
       let placedScrubs = 0;
@@ -719,31 +775,36 @@ export class SplineRallyStage {
       for (let attempt = 0; attempt < rockCount * 6 && placedRocks < rockCount; attempt++) {
         const f = frames[Math.floor(rand() * frames.length)]!;
         const side = rand() < 0.5 ? -1 : 1;
-        const dist = clearance + rand() * 44;
+        const dist = clearance + rand() * 48;
         const px = f.x + f.rx * side * dist + (rand() - 0.5) * 8;
         const pz = f.z + f.rz * side * dist + (rand() - 0.5) * 8;
 
         if (!isClearOfTrack(px, pz, clearance)) continue;
 
-        const baseY = f.y - 0.6;
-        const sx = 0.7 + rand() * 2.4;
-        const sy = 0.55 + rand() * 2.8;
-        const sz = 0.7 + rand() * 2.2;
-        dummy.position.set(px, baseY + sy * 0.75, pz);
-        dummy.rotation.set(rand() * 0.5, rand() * Math.PI * 2, rand() * 0.5);
+        const baseY = f.y - 0.7;
+        const sx = 0.75 + rand() * 2.5;
+        const sy = 0.55 + rand() * 2.6;
+        const sz = 0.75 + rand() * 2.3;
+        dummy.position.set(px, baseY + sy * 0.72, pz);
+        dummy.rotation.set((rand() - 0.5) * 0.25, rand() * Math.PI * 2, (rand() - 0.5) * 0.25);
         dummy.scale.set(sx, sy, sz);
         dummy.updateMatrix();
-        rocks.setMatrixAt(placedRocks++, dummy.matrix);
+        rocks.setMatrixAt(placedRocks, dummy.matrix);
+
+        const rockShade = 0.84 + rand() * 0.28;
+        tintColor.setRGB(rockShade, rockShade * 0.96, rockShade * 0.92);
+        rocks.setColorAt(placedRocks, tintColor);
+        placedRocks++;
 
         if (placedScrubs < rockCount) {
-          const sDist = def.wallHalfWidthM + 1.2 + rand() * 14;
+          const sDist = def.wallHalfWidthM + 1.3 + rand() * 16;
           const bx = f.x + f.rx * -side * sDist;
           const bz = f.z + f.rz * -side * sDist;
-          if (isClearOfTrack(bx, bz, def.wallHalfWidthM + 0.8)) {
-            const sc = 0.6 + rand() * 0.9;
-            dummy.position.set(bx, f.y + 0.15, bz);
-            dummy.rotation.set(0, rand() * Math.PI, 0);
-            dummy.scale.set(sc * 1.3, sc * 0.75, sc * 1.3);
+          if (isClearOfTrack(bx, bz, def.wallHalfWidthM + 0.9)) {
+            const sc = 0.65 + rand() * 0.95;
+            dummy.position.set(bx, f.y - 0.05, bz);
+            dummy.rotation.set(0, rand() * Math.PI * 2, 0);
+            dummy.scale.set(sc * 1.15, sc * 0.85, sc * 1.15);
             dummy.updateMatrix();
             scrubs.setMatrixAt(placedScrubs++, dummy.matrix);
           }
@@ -754,48 +815,14 @@ export class SplineRallyStage {
       scrubs.count = placedScrubs;
       rocks.instanceMatrix.needsUpdate = true;
       scrubs.instanceMatrix.needsUpdate = true;
+      if (rocks.instanceColor) rocks.instanceColor.needsUpdate = true;
       this.group.add(rocks, scrubs);
     }
 
-    // Distant biome horizon peaks / desert mesas
-    const horizonColor =
-      def.id === 'winter' ? 0x8ba2b8 : def.id === 'desert' ? 0xc28a50 : 0x2c3b36;
-    const capColor = def.id === 'winter' ? 0xedf5fc : 0xd6a468;
-    const peakMat = new THREE.MeshStandardMaterial({
-      color: horizonColor,
-      roughness: 0.95,
-      flatShading: true,
-    });
-    const capMat = new THREE.MeshStandardMaterial({
-      color: capColor,
-      roughness: 0.88,
-      flatShading: true,
-    });
-    this.disposableMaterials.push(peakMat, capMat);
-
-    for (let i = 0; i < 24; i++) {
-      const angle = (i / 24) * Math.PI * 2;
-      const dist = 340 + (i % 3) * 24;
-      const height = (def.id === 'desert' ? 28 : 46) + ((i * 23) % 44);
-      const radius = 44 + ((i * 17) % 34);
-      const cx = 85 + Math.cos(angle) * dist;
-      const cz = -35 + Math.sin(angle) * dist;
-
-      const geo = new THREE.ConeGeometry(radius, height, def.id === 'desert' ? 5 : 6);
-      this.disposableGeometries.push(geo);
-      const peak = new THREE.Mesh(geo, peakMat);
-      peak.position.set(cx, height * 0.42 - 4, cz);
-      peak.rotation.y = i * 0.8;
-      this.group.add(peak);
-
-      if (def.id === 'winter' && height > 52) {
-        const capGeo = new THREE.ConeGeometry(radius * 0.44, height * 0.42, 6);
-        this.disposableGeometries.push(capGeo);
-        const cap = new THREE.Mesh(capGeo, capMat);
-        cap.position.set(cx, height * 0.72 - 4, cz);
-        cap.rotation.y = i * 0.8;
-        this.group.add(cap);
-      }
-    }
+    // Continuous 360-degree high-resolution displaced mountain range / canyon horizon ring
+    const horizon = buildMountainHorizonRing(def.id, 85, -35);
+    this.disposableGeometries.push(horizon.geometry);
+    this.disposableMaterials.push(horizon.material);
+    this.group.add(horizon.mesh);
   }
 }

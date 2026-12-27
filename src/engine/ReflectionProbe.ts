@@ -1,38 +1,37 @@
 import * as THREE from 'three';
 
-const CUBE_RESOLUTION = 256;
-
 /**
  * Dynamic real-time environment reflection probe mounted to the player car.
  *
- * Uses a 256px THREE.CubeCamera updated on a staggered cadence (default every 3 frames)
- * to deliver live sky, sun, mountain, and terrain reflections on Clearcoat paint & windows
- * while preserving 60 FPS on iPhone Safari WebGL2.
+ * Uses a 256px (High / iPhone 60 FPS) or 512px (Ultra Photoreal) THREE.CubeCamera
+ * updated on a staggered cadence to deliver live sky, sun, mountain, and terrain reflections
+ * on metallic Clearcoat paint & glass.
  */
 export class ReflectionProbe {
-  public readonly renderTarget: THREE.WebGLCubeRenderTarget;
-  public readonly cubeCamera: THREE.CubeCamera;
-  public readonly envMap: THREE.CubeTexture;
+  public renderTarget: THREE.WebGLCubeRenderTarget;
+  public cubeCamera: THREE.CubeCamera;
+  public envMap: THREE.CubeTexture;
 
+  private readonly supportsHalfFloat: boolean;
+  private resolution: number;
   private updateIntervalFrames: number;
   private frameCounter = 0;
   private hasInitialCapture = false;
 
-  constructor(renderer: THREE.WebGLRenderer, updateIntervalFrames = 4) {
+  constructor(
+    renderer: THREE.WebGLRenderer,
+    updateIntervalFrames = 4,
+    resolution = 256
+  ) {
     this.updateIntervalFrames = Math.max(1, updateIntervalFrames);
+    this.resolution = resolution;
 
     // Prefer HalfFloatType for HDR ACES specular highlights when supported (WebGL2 standard)
-    const supportsHalfFloat =
+    this.supportsHalfFloat =
       renderer.capabilities.isWebGL2 ||
       renderer.extensions.has('OES_texture_half_float');
 
-    this.renderTarget = new THREE.WebGLCubeRenderTarget(CUBE_RESOLUTION, {
-      type: supportsHalfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType,
-      generateMipmaps: true,
-      minFilter: THREE.LinearMipmapLinearFilter,
-      magFilter: THREE.LinearFilter,
-    });
-
+    this.renderTarget = this.createCubeTarget(this.resolution);
     this.cubeCamera = new THREE.CubeCamera(0.35, 560, this.renderTarget);
     this.envMap = this.renderTarget.texture;
   }
@@ -43,6 +42,21 @@ export class ReflectionProbe {
 
   public getUpdateInterval(): number {
     return this.updateIntervalFrames;
+  }
+
+  /**
+   * Switches CubeCamera resolution (e.g. 256px High <-> 512px Ultra).
+   * Returns true if a new envMap texture was allocated and needs re-binding on materials.
+   */
+  public setResolution(resolution: number): boolean {
+    if (resolution === this.resolution) return false;
+    this.resolution = resolution;
+    this.renderTarget.dispose();
+    this.renderTarget = this.createCubeTarget(this.resolution);
+    this.cubeCamera = new THREE.CubeCamera(0.35, 560, this.renderTarget);
+    this.envMap = this.renderTarget.texture;
+    this.hasInitialCapture = false;
+    return true;
   }
 
   /**
@@ -82,5 +96,14 @@ export class ReflectionProbe {
 
   public dispose(): void {
     this.renderTarget.dispose();
+  }
+
+  private createCubeTarget(resolution: number): THREE.WebGLCubeRenderTarget {
+    return new THREE.WebGLCubeRenderTarget(resolution, {
+      type: this.supportsHalfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType,
+      generateMipmaps: true,
+      minFilter: THREE.LinearMipmapLinearFilter,
+      magFilter: THREE.LinearFilter,
+    });
   }
 }

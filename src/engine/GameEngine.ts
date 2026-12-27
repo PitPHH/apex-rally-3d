@@ -32,6 +32,13 @@ export class GameEngine {
   private fpsFrames = 0;
   private fpsTimer = 0;
 
+  // Optional post-processing render & resize hooks
+  private customRenderFn: (() => void) | null = null;
+  private customResizeFn: ((width: number, height: number, pixelRatio: number) => void) | null = null;
+  private viewportWidth = 1280;
+  private viewportHeight = 720;
+  private viewportDpr = 1;
+
   // Bound event listeners for clean teardown
   private readonly handleResizeBound: () => void;
   private readonly preventGestureBound: (e: Event) => void;
@@ -87,6 +94,23 @@ export class GameEngine {
     this.handleResize();
   }
 
+  public getViewportSize(): { width: number; height: number; pixelRatio: number } {
+    return {
+      width: this.viewportWidth,
+      height: this.viewportHeight,
+      pixelRatio: this.viewportDpr,
+    };
+  }
+
+  public setRenderPipeline(
+    renderFn: (() => void) | null,
+    resizeFn?: (width: number, height: number, pixelRatio: number) => void
+  ): void {
+    this.customRenderFn = renderFn;
+    this.customResizeFn = resizeFn ?? null;
+    this.customResizeFn?.(this.viewportWidth, this.viewportHeight, this.viewportDpr);
+  }
+
   public start(): void {
     if (this.rafId !== null) return;
     this.lastTimestamp = performance.now();
@@ -108,7 +132,11 @@ export class GameEngine {
       }
 
       this.callbacks.onRenderUpdate(frameDt, this.elapsed);
-      this.renderer.render(this.scene, this.camera);
+      if (this.customRenderFn) {
+        this.customRenderFn();
+      } else {
+        this.renderer.render(this.scene, this.camera);
+      }
 
       // Smooth FPS reporting every 0.4s
       this.fpsFrames++;
@@ -158,10 +186,16 @@ export class GameEngine {
   private handleResize(): void {
     const width = Math.max(1, Math.round(window.visualViewport?.width ?? window.innerWidth));
     const height = Math.max(1, Math.round(window.visualViewport?.height ?? window.innerHeight));
+    const dpr = Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO);
 
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO));
+    this.viewportWidth = width;
+    this.viewportHeight = height;
+    this.viewportDpr = dpr;
+
+    this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(width, height, false);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
+    this.customResizeFn?.(width, height, dpr);
   }
 }
