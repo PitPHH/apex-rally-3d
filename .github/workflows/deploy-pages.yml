@@ -2,7 +2,7 @@ name: Deploy Apex Rally 3D to GitHub Pages
 
 on:
   push:
-    branches: ['main']
+    branches: ['main', 'release/apex-rally-3d']
   workflow_dispatch:
 
 permissions:
