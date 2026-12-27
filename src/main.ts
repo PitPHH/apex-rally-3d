@@ -270,7 +270,7 @@ function bootstrap(): void {
     }
   };
 
-  const loadBiomeStage = (biome: BiomeId) => {
+  const loadBiomeStage = (biome: BiomeId): SplineRallyStage => {
     currentBiome = biome;
     if (stage) {
       engine.scene.remove(stage.group);
@@ -278,26 +278,28 @@ function bootstrap(): void {
     }
 
     const preset = GRAPHICS_PRESETS[storage.getSettings().graphicsQuality];
-    stage = new SplineRallyStage(biome, pbrLibrary, engine.isMobileCoarse);
-    stage.applyGraphicsPreset(preset);
-    stage.setEnvironmentMap(reflectionProbe.envMap);
-    engine.scene.add(stage.group);
+    const nextStage = new SplineRallyStage(biome, pbrLibrary, engine.isMobileCoarse);
+    stage = nextStage;
+    nextStage.applyGraphicsPreset(preset);
+    nextStage.setEnvironmentMap(reflectionProbe.envMap);
+    engine.scene.add(nextStage.group);
 
     lighting.applyBiomeLighting(biome);
     const hlMult = lighting.getHeadlightMultiplier();
     for (const m of carModels) m.setHeadlightMultiplier(hlMult);
-    weather.setMode(stage.definition.weather);
-    hud.setTrackMinimap(stage.spatial.frames, stage.definition.checkpointCount);
+    weather.setMode(nextStage.definition.weather);
+    hud.setTrackMinimap(nextStage.spatial.frames, nextStage.definition.checkpointCount);
+    return nextStage;
   };
 
   const launchRace = (mode: GameMode, biome: BiomeId, gridOrderIds?: readonly string[]) => {
     audio.unlock();
     currentMode = mode;
     resultsHandledForRace = false;
-    loadBiomeStage(biome);
+    const loadedStage = loadBiomeStage(biome);
 
     raceSession.setDifficulty(storage.getDifficulty());
-    raceSession.setupGrid(stage.spatial, 'countdown', gridOrderIds);
+    raceSession.setupGrid(loadedStage.spatial, 'countdown', gridOrderIds);
 
     for (let i = 0; i < raceSession.entrants.length; i++) {
       carModels[i]!.syncFromPhysics(raceSession.entrants[i]!.physics.state, 1 / 60);
@@ -305,7 +307,7 @@ function bootstrap(): void {
 
     const playerState = raceSession.getPlayer().physics.state;
     chaseCamera.snapToCar(playerState, carModels[0]!);
-    stage.highlightCheckpoint(1);
+    loadedStage.highlightCheckpoint(1);
     hud.renderMinimap(raceSession.entrants, 1, true);
     reflectionProbe.update(
       engine.renderer,
@@ -322,7 +324,7 @@ function bootstrap(): void {
       mode === 'championship'
         ? `WM ${(championship.getState()?.stageIndex ?? 0) + 1}/3 · ${diffLabel}`
         : `Einzel · ${diffLabel}`;
-    hud.setStageHeader(stage.definition.name, currentModeTag);
+    hud.setStageHeader(loadedStage.definition.name, currentModeTag);
 
     overlayMode = 'none';
     menu.hide();
@@ -333,8 +335,8 @@ function bootstrap(): void {
 
   const openMainMenu = () => {
     if (!stage) {
-      loadBiomeStage('winter');
-      raceSession.setupGrid(stage.spatial, 'idle');
+      const loadedStage = loadBiomeStage('winter');
+      raceSession.setupGrid(loadedStage.spatial, 'idle');
       for (let i = 0; i < raceSession.entrants.length; i++) {
         carModels[i]!.syncFromPhysics(raceSession.entrants[i]!.physics.state, 1 / 60);
       }
