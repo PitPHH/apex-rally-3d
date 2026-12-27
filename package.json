@@ -1,0 +1,27 @@
+{
+  "name": "rally-3d",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Browser-based 3D WebGL2 Rally Game optimized for mobile Safari and desktop",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test:physics": "node tests/physics.test.ts",
+    "test:pbr": "node tests/pbr.test.ts",
+    "test:tracks": "node tests/tracks.test.ts",
+    "test:championship": "node tests/championship.test.ts",
+    "test:mobile": "node tests/mobile_audio.test.ts",
+    "test": "node tests/physics.test.ts && node tests/pbr.test.ts && node tests/tracks.test.ts && node tests/championship.test.ts && node tests/mobile_audio.test.ts"
+  },
+  "dependencies": {
+    "three": "^0.174.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.174.0",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.2"
+  }
+}
