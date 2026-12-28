@@ -7,6 +7,7 @@ import { MinimapRenderer } from './MinimapRenderer.ts';
 
 export interface HudCallbacks {
   onPause: () => void;
+  onReturnToMenu: () => void;
   onToggleCamera: () => void;
   onResetCar: () => void;
 }
@@ -14,7 +15,7 @@ export interface HudCallbacks {
 /**
  * Compact, translucent, safe-area-aware Rally HUD designed for iPhone landscape & desktop:
  * - Top-left: Position (e.g. 2/6), Lap (1/3), Stage timer, optional FPS readout
- * - Top-right: Quick buttons (Camera, Reset, Pause) + live 2D Minimap with all 6 cars
+ * - Top-right: Quick buttons (Camera, Reset, Pause, Menu) + live 2D Minimap with all 6 cars
  * - Bottom-center (mobile) / bottom-right (desktop): Speed (km/h), Gear, RPM bar, Surface & Drift badge
  * - Portrait orientation overlay ("Bitte Gerät drehen") for iPhone portrait detection
  */
@@ -66,10 +67,11 @@ export class HudController {
 
         <div class="hud-top-right">
           <nav class="hud-toolbar" aria-label="Schnellsteuerung">
-            <div class="hud-group" role="group" aria-label="Kamera, Reset und Pause">
+            <div class="hud-group" role="group" aria-label="Kamera, Reset, Pause und Hauptmenü">
               <button id="btn-camera-mode" class="hud-btn is-active" type="button" aria-label="Kamera wechseln">CAM</button>
               <button id="btn-reset-car" class="hud-btn" type="button" aria-label="Auto zurücksetzen">RESET</button>
               <button id="btn-pause-race" class="hud-btn hud-btn-pause" type="button" aria-label="Pause">&#10074;&#10074;</button>
+              <button id="btn-main-menu" class="hud-btn hud-btn-menu" type="button" aria-label="Zum Hauptmenü">MENÜ</button>
             </div>
           </nav>
 
@@ -98,6 +100,7 @@ export class HudController {
       <footer class="hud-bottom">
         <div class="hud-controls-hint" aria-label="Tastatursteuerung">
           <span class="hud-key-item"><kbd class="hud-key">WASD</kbd>/<kbd class="hud-key">↑↓←→</kbd> Fahren</span>
+          <span class="hud-key-item"><kbd class="hud-key">X</kbd> Rückw.</span>
           <span class="hud-key-item"><kbd class="hud-key">Space</kbd> Drift</span>
           <span class="hud-key-item"><kbd class="hud-key">C</kbd> Kamera</span>
           <span class="hud-key-item"><kbd class="hud-key">R</kbd> Reset</span>
@@ -143,6 +146,12 @@ export class HudController {
     pauseBtn.addEventListener('click', () => {
       pauseBtn.blur();
       this.callbacks.onPause();
+    });
+
+    const menuBtn = this.query<HTMLButtonElement>('#btn-main-menu');
+    menuBtn.addEventListener('click', () => {
+      menuBtn.blur();
+      this.callbacks.onReturnToMenu();
     });
 
     this.cameraBtn.addEventListener('click', () => {

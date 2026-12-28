@@ -601,8 +601,17 @@ function bootstrap(): void {
     },
   });
 
+  const returnToMainMenuFromRace = () => {
+    raceSession.setupGrid(stage.spatial, 'idle');
+    for (let i = 0; i < raceSession.entrants.length; i++) {
+      carModels[i]!.syncFromPhysics(raceSession.entrants[i]!.physics.state, 1 / 60);
+    }
+    openMainMenu();
+  };
+
   hud = new HudController(hudRoot, {
     onPause: openPauseDialog,
+    onReturnToMenu: returnToMainMenuFromRace,
     onToggleCamera: toggleCamera,
     onResetCar: resetPlayerOnTrack,
   });
