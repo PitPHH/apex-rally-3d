@@ -732,7 +732,8 @@ export function buildDesertScrubGeometry(): THREE.BufferGeometry {
 export function buildMountainHorizonRing(
   biome: BiomeId,
   centerX: number,
-  centerZ: number
+  centerZ: number,
+  overridePbr?: { readonly albedoMap: THREE.Texture; readonly normalMap: THREE.Texture }
 ): {
   mesh: THREE.Mesh;
   geometry: THREE.BufferGeometry;
@@ -752,13 +753,13 @@ export function buildMountainHorizonRing(
   const indices: number[] = [];
 
   const valleyColor = new THREE.Color(
-    biome === 'winter' ? 0x8ea4b8 : biome === 'desert' ? 0xc2986e : 0x54685e
+    biome === 'winter' ? 0x9ab0c4 : biome === 'desert' ? 0xd4aa7d : 0x62756a
   );
   const midSlopeColor = new THREE.Color(
-    biome === 'winter' ? 0xb4c6d6 : biome === 'desert' ? 0xdec09a : 0x768a80
+    biome === 'winter' ? 0xc6d6e6 : biome === 'desert' ? 0xebd0ae : 0x85998f
   );
   const peakColor = new THREE.Color(
-    biome === 'winter' ? 0xffffff : biome === 'desert' ? 0xf7dfc0 : 0x99aca6
+    biome === 'winter' ? 0xffffff : biome === 'desert' ? 0xffe8ca : 0xaabbb4
   );
   const tmpColor = new THREE.Color();
 
@@ -790,7 +791,7 @@ export function buildMountainHorizonRing(
       positions[idx * 3 + 1] = y;
       positions[idx * 3 + 2] = wz;
 
-      // High-density UV tiling across the mountain ring for sharp rock & snow-gully texture detail
+      // High-density UV tiling across the mountain ring for sharp photographic rock & snow detail
       uvs[idx * 2] = (a / angularSegs) * 28;
       uvs[idx * 2 + 1] = rt * 6;
 
@@ -838,13 +839,14 @@ export function buildMountainHorizonRing(
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
 
-  const pbr = createMountainPbrTextures(biome);
+  const pbr = overridePbr ?? createMountainPbrTextures(biome);
+  const ownedTextures = overridePbr ? [] : [pbr.albedoMap, pbr.normalMap];
   const material = new THREE.MeshStandardMaterial({
     map: pbr.albedoMap,
     normalMap: pbr.normalMap,
-    normalScale: new THREE.Vector2(1.4, 1.4),
+    normalScale: new THREE.Vector2(1.45, 1.45),
     vertexColors: true,
-    roughness: biome === 'winter' ? 0.8 : 0.92,
+    roughness: biome === 'winter' ? 0.78 : 0.9,
     metalness: 0.02,
   });
 
@@ -853,5 +855,5 @@ export function buildMountainHorizonRing(
   mesh.receiveShadow = false;
   mesh.castShadow = false;
 
-  return { mesh, geometry, material, textures: [pbr.albedoMap, pbr.normalMap] };
+  return { mesh, geometry, material, textures: ownedTextures };
 }

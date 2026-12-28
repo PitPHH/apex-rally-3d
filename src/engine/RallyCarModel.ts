@@ -14,6 +14,55 @@ export interface RallyCarModelOptions {
   readonly livery?: CarLiverySpec;
   /** Disable dynamic SpotLights on AI cars to keep 6-car grids locked at 60 FPS on iPhone Safari */
   readonly enableSpotLights?: boolean;
+  /** Optional preloaded high-poly 3D WRC car scene cloned from public/assets/models/rally_car.glb */
+  readonly carTemplate?: THREE.Group;
+}
+
+let cachedContactShadowTex: THREE.CanvasTexture | null = null;
+
+function getContactShadowTexture(): THREE.CanvasTexture | null {
+  if (cachedContactShadowTex) return cachedContactShadowTex;
+  if (typeof document === 'undefined') return null;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.clearRect(0, 0, 256, 512);
+  // Soft multi-layered ambient occlusion shadow footprint beneath chassis & 4 tires
+  ctx.save();
+  ctx.scale(1, 2);
+  const grad = ctx.createRadialGradient(128, 128, 22, 128, 128, 118);
+  grad.addColorStop(0.0, 'rgba(6, 10, 16, 0.78)');
+  grad.addColorStop(0.55, 'rgba(6, 10, 16, 0.56)');
+  grad.addColorStop(0.82, 'rgba(6, 10, 16, 0.22)');
+  grad.addColorStop(1.0, 'rgba(6, 10, 16, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 256);
+  ctx.restore();
+
+  // Extra dark contact patches directly under all 4 rally tires
+  const wheelCoords: readonly [number, number][] = [
+    [62, 118],
+    [194, 118],
+    [62, 394],
+    [194, 394],
+  ];
+  for (const [wx, wy] of wheelCoords) {
+    const wGrad = ctx.createRadialGradient(wx, wy, 4, wx, wy, 36);
+    wGrad.addColorStop(0, 'rgba(0, 0, 0, 0.65)');
+    wGrad.addColorStop(1, 'rgba(0, 0, 0, 0.0)');
+    ctx.fillStyle = wGrad;
+    ctx.beginPath();
+    ctx.arc(wx, wy, 36, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  cachedContactShadowTex = new THREE.CanvasTexture(canvas);
+  cachedContactShadowTex.needsUpdate = true;
+  return cachedContactShadowTex;
 }
 
 interface WheelAssembly {
@@ -66,6 +115,7 @@ export class RallyCarModel {
     this.config = isLegacyConfig ? options : (options.config ?? RALLY_CAR_CONFIG);
     this.livery = isLegacyConfig ? PLAYER_PROFILE.livery : (options.livery ?? PLAYER_PROFILE.livery);
     const enableSpotLights = isLegacyConfig ? true : (options.enableSpotLights ?? true);
+    const carTemplate = isLegacyConfig ? undefined : options.carTemplate;
 
     const autoTex = getAutomotiveTexturePack();
     const liveryMaps = createCarLiveryPbrMaps(this.livery);
@@ -74,21 +124,40 @@ export class RallyCarModel {
     this.root.name = `RallyCar_${this.livery.numberText}`;
     this.root.rotation.order = 'YXZ';
 
+    // Soft grounded Ambient-Occlusion Contact Shadow beneath chassis & 4 tires (anchors car on snow/sand/mud!)
+    const contactShadowTex = getContactShadowTexture();
+    if (contactShadowTex) {
+      const shadowGeo = new THREE.PlaneGeometry(2.75, 5.15);
+      shadowGeo.rotateX(-Math.PI / 2);
+      const shadowMat = new THREE.MeshBasicMaterial({
+        map: contactShadowTex,
+        transparent: true,
+        opacity: 0.78,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+      });
+      const contactShadow = new THREE.Mesh(shadowGeo, shadowMat);
+      contactShadow.position.set(0, 0.032, 0.0);
+      contactShadow.renderOrder = 1;
+      this.root.add(contactShadow);
+    }
+
     this.chassisPivot = new THREE.Group();
     this.chassisPivot.position.y = 0.34;
     this.root.add(this.chassisPivot);
 
-    // High-gloss Mirror Clearcoat Metallic Paint (reflects live PMREM CubeCamera sky/sun/terrain!)
+    // High-gloss Mirror Clearcoat Metallic Paint (reflects live photographic PMREM sky/sun/terrain!)
     const bodyPrimaryMat = new THREE.MeshPhysicalMaterial({
       color: this.livery.primaryColor,
-      metalness: 0.5,
-      roughness: 0.13,
+      metalness: 0.52,
+      roughness: 0.12,
       normalMap: autoTex.paintFlakeNormal,
-      normalScale: new THREE.Vector2(0.035, 0.035),
+      normalScale: new THREE.Vector2(0.03, 0.03),
       clearcoat: 1.0,
-      clearcoatRoughness: 0.02,
+      clearcoatRoughness: 0.018,
       reflectivity: 1.0,
-      envMapIntensity: 2.75,
+      envMapIntensity: 2.9,
     });
     const liveryAccentMat = new THREE.MeshPhysicalMaterial({
       color: this.livery.accentColor,
@@ -96,7 +165,7 @@ export class RallyCarModel {
       roughness: 0.16,
       clearcoat: 1.0,
       clearcoatRoughness: 0.03,
-      envMapIntensity: 2.3,
+      envMapIntensity: 2.4,
     });
     const liveryStripeMat = new THREE.MeshPhysicalMaterial({
       color: this.livery.stripeColor,
@@ -104,18 +173,18 @@ export class RallyCarModel {
       roughness: 0.18,
       clearcoat: 0.95,
       clearcoatRoughness: 0.04,
-      envMapIntensity: 2.1,
+      envMapIntensity: 2.2,
     });
     const glassMat = new THREE.MeshPhysicalMaterial({
-      color: 0x07101c,
-      metalness: 0.2,
-      roughness: 0.02,
+      color: 0x06101c,
+      metalness: 0.22,
+      roughness: 0.018,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.015,
+      clearcoatRoughness: 0.012,
       reflectivity: 1.0,
       transparent: true,
-      opacity: 0.72,
-      envMapIntensity: 3.3,
+      opacity: 0.76,
+      envMapIntensity: 3.5,
     });
     // Real 2x2 Twill Woven Carbon Fiber for WRC aero kit
     const carbonMat = new THREE.MeshPhysicalMaterial({
@@ -127,7 +196,7 @@ export class RallyCarModel {
       roughness: 0.28,
       clearcoat: 0.85,
       clearcoatRoughness: 0.08,
-      envMapIntensity: 1.65,
+      envMapIntensity: 1.75,
     });
     const mudflapRedMat = new THREE.MeshStandardMaterial({
       color: 0xc81e1e,
@@ -200,21 +269,46 @@ export class RallyCarModel {
       roughness: 0.16,
     });
 
-    this.buildSculptedBody(
-      bodyPrimaryMat,
-      liveryAccentMat,
-      liveryStripeMat,
-      carbonMat,
-      mudflapRedMat,
-      liveryMaps,
-      autoTex.grilleAlbedo
-    );
-    this.buildCabinAndRollCage(bodyPrimaryMat, glassMat, rollCageMat, interiorDarkMat, liveryAccentMat, carbonMat);
-    this.buildWrcSpoiler(bodyPrimaryMat, carbonMat, liveryAccentMat);
+    if (carTemplate) {
+      this.mountGlbRallyBody(
+        carTemplate,
+        bodyPrimaryMat,
+        liveryAccentMat,
+        glassMat,
+        carbonMat,
+        rollCageMat,
+        interiorDarkMat,
+        mudflapRedMat,
+        liveryMaps,
+        autoTex.grilleAlbedo
+      );
+      const spots = this.buildLightOpticsOnly(enableSpotLights, autoTex.softGlowTexture);
+      this.headSpotLeft = spots.left;
+      this.headSpotRight = spots.right;
+    } else {
+      this.buildSculptedBody(
+        bodyPrimaryMat,
+        liveryAccentMat,
+        liveryStripeMat,
+        carbonMat,
+        mudflapRedMat,
+        liveryMaps,
+        autoTex.grilleAlbedo
+      );
+      this.buildCabinAndRollCage(
+        bodyPrimaryMat,
+        glassMat,
+        rollCageMat,
+        interiorDarkMat,
+        liveryAccentMat,
+        carbonMat
+      );
+      this.buildWrcSpoiler(bodyPrimaryMat, carbonMat, liveryAccentMat);
 
-    const spots = this.buildLights(carbonMat, enableSpotLights, autoTex.softGlowTexture);
-    this.headSpotLeft = spots.left;
-    this.headSpotRight = spots.right;
+      const spots = this.buildLights(carbonMat, enableSpotLights, autoTex.softGlowTexture);
+      this.headSpotLeft = spots.left;
+      this.headSpotRight = spots.right;
+    }
 
     if (enableSpotLights) {
       this.brakeGlowLight = new THREE.PointLight(0xff2222, 0.3, 6.8, 1.7);
@@ -269,6 +363,196 @@ export class RallyCarModel {
     for (const cone of this.beamCones) {
       cone.visible = active && this.headlightMultiplier >= 0.8;
     }
+  }
+
+  /**
+   * Clones the smoothly lofted 3D WRC Rally1 GLB model and binds per-racer
+   * 1024px automotive PBR livery/panel-seam/dirt skins, mirror Clearcoat, and honeycomb grille.
+   */
+  private mountGlbRallyBody(
+    template: THREE.Group,
+    bodyMat: THREE.Material,
+    accentMat: THREE.Material,
+    glassMat: THREE.Material,
+    carbonMat: THREE.Material,
+    rollCageMat: THREE.Material,
+    interiorMat: THREE.Material,
+    mudflapMat: THREE.Material,
+    liveryMaps: CarLiveryPbrMaps,
+    grilleAlbedo: THREE.CanvasTexture | null
+  ): void {
+    const c = this.chassisPivot;
+
+    const sideSkinMat = new THREE.MeshPhysicalMaterial({
+      color: 0xffffff,
+      map: liveryMaps.sideAlbedo ?? undefined,
+      normalMap: liveryMaps.sideNormal ?? undefined,
+      normalScale: new THREE.Vector2(0.8, 0.8),
+      roughnessMap: liveryMaps.sideRoughness ?? undefined,
+      roughness: 1.0,
+      metalness: 0.48,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.02,
+      reflectivity: 1.0,
+      envMapIntensity: 2.85,
+    });
+    const hoodSkinMat = new THREE.MeshPhysicalMaterial({
+      color: 0xffffff,
+      map: liveryMaps.hoodAlbedo ?? undefined,
+      normalMap: liveryMaps.hoodNormal ?? undefined,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughness: 0.12,
+      metalness: 0.5,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.018,
+      reflectivity: 1.0,
+      envMapIntensity: 2.95,
+    });
+    const rearSkinMat = new THREE.MeshPhysicalMaterial({
+      color: 0xffffff,
+      map: liveryMaps.rearAlbedo ?? undefined,
+      roughness: 0.2,
+      metalness: 0.44,
+      clearcoat: 0.96,
+      clearcoatRoughness: 0.035,
+      envMapIntensity: 2.6,
+    });
+    const grilleMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: grilleAlbedo ?? undefined,
+      metalness: 0.72,
+      roughness: 0.34,
+      envMapIntensity: 1.6,
+    });
+    this.reflectiveMaterials.push(sideSkinMat, hoodSkinMat, rearSkinMat, grilleMat);
+
+    const materialMap: Record<string, THREE.Material> = {
+      BodyPaint: bodyMat,
+      SideLivery: sideSkinMat,
+      HoodLivery: hoodSkinMat,
+      RearLivery: rearSkinMat,
+      Glass: glassMat,
+      CarbonAero: carbonMat,
+      Grille: grilleMat,
+      Headlight: this.headlightLensMat,
+      DRL: this.drlMat,
+      Taillight: this.brakeLightMat,
+      ReverseLight: this.reverseLightMat,
+      RollCage: rollCageMat,
+      Interior: interiorMat,
+      AccentPaint: accentMat,
+      Mudflap: mudflapMat,
+    };
+
+    const clone = template.clone(true);
+    clone.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      const origMat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+      const slotName = origMat?.name ?? '';
+      const mapped = materialMap[slotName];
+      if (mapped) {
+        obj.material = mapped;
+      }
+      const isGlassOrGlow =
+        slotName === 'Glass' ||
+        slotName === 'Headlight' ||
+        slotName === 'DRL' ||
+        slotName === 'Taillight' ||
+        slotName === 'ReverseLight';
+      obj.castShadow = !isGlassOrGlow;
+      obj.receiveShadow = !isGlassOrGlow;
+    });
+    c.add(clone);
+
+    // Roof race number plate, titanium exhaust & whip rally antenna
+    const roofPlate = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.52), this.numberPlateMat);
+    roofPlate.rotation.x = -Math.PI / 2;
+    roofPlate.position.set(0, 1.192, 0.5);
+    c.add(roofPlate);
+
+    const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.011, 0.48, 6), carbonMat);
+    antenna.position.set(0.26, 1.38, 0.82);
+    antenna.rotation.x = -0.22;
+    c.add(antenna);
+
+    const exhaustMat = new THREE.MeshStandardMaterial({
+      color: 0xd8e0e8,
+      metalness: 0.96,
+      roughness: 0.1,
+      envMapIntensity: 2.5,
+    });
+    this.reflectiveMaterials.push(exhaustMat);
+    const exhaust = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.064, 0.28, 16), exhaustMat);
+    exhaust.rotation.x = Math.PI / 2;
+    exhaust.position.set(0.46, 0.15, 2.08);
+    c.add(exhaust);
+  }
+
+  /**
+   * Adds real SpotLights, volumetric mist light cones, and optical headlight lens flares
+   * onto the GLB rally car without duplicating GLB lamp housings.
+   */
+  private buildLightOpticsOnly(
+    enableSpotLights: boolean,
+    softGlowTex: THREE.CanvasTexture | null
+  ): { left: THREE.SpotLight | null; right: THREE.SpotLight | null } {
+    const c = this.chassisPivot;
+
+    if (softGlowTex) {
+      for (const side of [-1, 1]) {
+        const spriteMat = new THREE.SpriteMaterial({
+          map: softGlowTex,
+          color: 0xfff3d4,
+          transparent: true,
+          opacity: 0.42,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        const flare = new THREE.Sprite(spriteMat);
+        flare.position.set(side * 0.62, 0.41, -2.08);
+        flare.scale.set(0.55, 0.55, 1);
+        c.add(flare);
+      }
+    }
+
+    let left: THREE.SpotLight | null = null;
+    let right: THREE.SpotLight | null = null;
+    if (enableSpotLights) {
+      const beamMat = new THREE.MeshBasicMaterial({
+        color: 0xfff1cc,
+        transparent: true,
+        opacity: 0.065,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const beamGeo = new THREE.ConeGeometry(2.1, 13.5, 14, 1, true);
+      beamGeo.translate(0, -6.75, 0);
+      beamGeo.rotateX(Math.PI / 2);
+
+      const createSpot = (side: -1 | 1): THREE.SpotLight => {
+        const spot = new THREE.SpotLight(0xfff4dc, 26, 66, Math.PI / 5.0, 0.6, 1.25);
+        spot.position.set(side * 0.62, 0.46, -2.06);
+        const target = new THREE.Object3D();
+        target.position.set(side * 1.4, -0.6, -28);
+        c.add(target);
+        spot.target = target;
+        c.add(spot);
+
+        const cone = new THREE.Mesh(beamGeo, beamMat);
+        cone.position.set(side * 0.62, 0.43, -2.08);
+        cone.rotation.x = -0.04;
+        cone.rotation.y = side * -0.03;
+        c.add(cone);
+        this.beamCones.push(cone);
+
+        return spot;
+      };
+      left = createSpot(-1);
+      right = createSpot(1);
+    }
+
+    return { left, right };
   }
 
   /**

@@ -137,6 +137,7 @@ export class LightingSystem {
 
   private readonly targetGroundBounce = new THREE.Color(0xa0b7cc);
   private readonly sunOffset = new THREE.Vector3();
+  private activeSkyPanorama: THREE.Texture | null = null;
 
   private preset: LightingPresetConfig = LIGHTING_PRESETS.winter;
 
@@ -182,8 +183,34 @@ export class LightingSystem {
     this.applyPreset('winter');
   }
 
-  public applyBiomeLighting(biome: BiomeId): void {
+  /**
+   * Binds a real photographic 2:1 360-degree equirectangular sky panorama to scene.background
+   * and prefilters it into a studio-grade PMREM IBL environment map for clearcoat & glass reflections.
+   */
+  public setSkyPanorama(panorama: THREE.Texture | null): void {
+    this.activeSkyPanorama = panorama;
+    if (panorama) {
+      this.skyDome.mesh.visible = false;
+      this.scene.background = panorama;
+      this.scene.backgroundIntensity = this.preset.id === 'dusk' ? 0.55 : 1.0;
+      const nextTarget = this.pmremGenerator.fromEquirectangular(panorama);
+      if (this.envRenderTarget) {
+        this.envRenderTarget.dispose();
+      }
+      this.envRenderTarget = nextTarget;
+      this.scene.environment = nextTarget.texture;
+    } else {
+      this.skyDome.mesh.visible = true;
+      this.scene.background = new THREE.Color(this.preset.fogColor);
+      this.rebuildEnvironmentIBL(this.preset.sky);
+    }
+  }
+
+  public applyBiomeLighting(biome: BiomeId, skyPanorama?: THREE.Texture | null): void {
     this.applyPreset(biome);
+    if (skyPanorama !== undefined) {
+      this.setSkyPanorama(skyPanorama);
+    }
   }
 
   public getPreset(): LightingPresetId {
@@ -217,12 +244,19 @@ export class LightingSystem {
     this.hemiLight.intensity = p.hemiIntensity;
     this.targetGroundBounce.setHex(p.hemiGroundColor);
 
-    this.scene.background = new THREE.Color(p.fogColor);
     this.scene.fog = new THREE.FogExp2(p.fogColor, p.fogDensity);
     this.renderer.toneMappingExposure = p.exposure;
-
     this.skyDome.applyPalette(p.sky);
-    this.rebuildEnvironmentIBL(p.sky);
+
+    if (id === 'dusk' || !this.activeSkyPanorama) {
+      this.skyDome.mesh.visible = true;
+      this.scene.background = new THREE.Color(p.fogColor);
+      this.rebuildEnvironmentIBL(p.sky);
+    } else {
+      this.skyDome.mesh.visible = false;
+      this.scene.background = this.activeSkyPanorama;
+      this.scene.backgroundIntensity = 1.0;
+    }
   }
 
   public setSurfaceBounceColor(hex: number, dt: number): void {
@@ -256,7 +290,9 @@ export class LightingSystem {
     );
     this.sunLight.target.updateMatrixWorld();
 
-    this.skyDome.update(elapsed, cameraPos);
+    if (this.skyDome.mesh.visible) {
+      this.skyDome.update(elapsed, cameraPos);
+    }
   }
 
   public dispose(): void {

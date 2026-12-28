@@ -8,10 +8,10 @@ import {
 export interface PbrTextureSet {
   readonly surface: PbrTextureSurface;
   readonly resolution: TextureResolution;
-  readonly albedoMap: THREE.DataTexture;
-  readonly normalMap: THREE.DataTexture;
-  readonly roughnessMap: THREE.DataTexture;
-  readonly heightMap: THREE.DataTexture;
+  readonly albedoMap: THREE.Texture;
+  readonly normalMap: THREE.Texture;
+  readonly roughnessMap: THREE.Texture;
+  readonly heightMap: THREE.Texture;
 }
 
 /**

@@ -1,6 +1,7 @@
 import './style.css';
 import * as THREE from 'three';
 import { ALL_RACER_PROFILES } from './ai/RacerProfiles.ts';
+import { AssetManager, type BiomeAssetPack, type CoreAssetPack } from './engine/AssetManager.ts';
 import { AudioEngine } from './engine/AudioEngine.ts';
 import {
   CHAMPIONSHIP_STAGES,
@@ -25,13 +26,14 @@ import { PbrMaterialLibrary } from './shaders/PbrMaterialLibrary.ts';
 import { SplineRallyStage } from './tracks/SplineRallyStage.ts';
 import type { BiomeId } from './tracks/TrackTypes.ts';
 import { HudController } from './ui/HudController.ts';
+import { LoadingOverlay } from './ui/LoadingOverlay.ts';
 import { MenuOverlay } from './ui/MenuOverlay.ts';
 import { TouchControls } from './ui/TouchControls.ts';
 
 type GameMode = 'championship' | 'single';
 type OverlayMode = 'none' | 'menu' | 'pause' | 'results' | 'podium';
 
-function bootstrap(): void {
+async function bootstrap(): Promise<void> {
   const appRoot = document.getElementById('app');
   const canvas = document.getElementById('rally-canvas') as HTMLCanvasElement | null;
   const hudRoot = document.getElementById('hud-root');
@@ -39,6 +41,9 @@ function bootstrap(): void {
   if (!appRoot || !canvas || !hudRoot) {
     throw new Error('Required DOM containers (#app, #rally-canvas, #hud-root) not found.');
   }
+
+  const loadingOverlay = new LoadingOverlay(appRoot);
+  loadingOverlay.show('Initialisiere WebGL2 & Studio-Assets…', 0.04);
 
   const storage = new StorageService();
   const championship = new ChampionshipManager(storage);
@@ -51,6 +56,8 @@ function bootstrap(): void {
 
   let lighting!: LightingSystem;
   let pbrLibrary!: PbrMaterialLibrary;
+  let assetManager!: AssetManager;
+  let coreAssets: CoreAssetPack | null = null;
   let stage!: SplineRallyStage;
   let reflectionProbe!: ReflectionProbe;
   let postProcessing!: PostProcessingPipeline;
@@ -246,6 +253,7 @@ function bootstrap(): void {
 
   const initialPreset = GRAPHICS_PRESETS[initialSettings.graphicsQuality];
   pbrLibrary = new PbrMaterialLibrary(initialPreset.textureResolution, engine.maxAnisotropy);
+  assetManager = new AssetManager(engine.maxAnisotropy);
   reflectionProbe = new ReflectionProbe(
     engine.renderer,
     initialPreset.reflectionUpdateInterval,
@@ -271,10 +279,21 @@ function bootstrap(): void {
   );
   chaseCamera = new ChaseCamera(engine.camera);
 
+  // Preload high-poly 3D GLB models (rally_car.glb & pine_tree.glb) before building grid
+  try {
+    coreAssets = await assetManager.loadCoreAssets((frac, label) => {
+      loadingOverlay.setProgress(0.08 + frac * 0.34, label);
+    });
+  } catch (err) {
+    console.warn('GLB core asset fallback activated:', err);
+    coreAssets = null;
+  }
+
   for (const profile of ALL_RACER_PROFILES) {
     const model = new RallyCarModel({
       livery: profile.livery,
       enableSpotLights: profile.isPlayer,
+      carTemplate: coreAssets?.rallyCarScene,
     });
     carModels.push(model);
     engine.scene.add(model.root);
@@ -283,6 +302,8 @@ function bootstrap(): void {
   engine.scene.add(particles.mesh);
   engine.scene.add(skidmarks.mesh);
   engine.scene.add(weather.group);
+
+  let isStageLoading = false;
 
   // 3. Graphics, Stage & Overlay Lifecycle Helpers
   const applyGraphicsQuality = (quality: GraphicsQualityId) => {
@@ -332,8 +353,27 @@ function bootstrap(): void {
     }
   };
 
-  const loadBiomeStage = (biome: BiomeId): SplineRallyStage => {
+  const loadBiomeStage = async (
+    biome: BiomeId,
+    progressOffset = 0,
+    progressScale = 1
+  ): Promise<SplineRallyStage> => {
     currentBiome = biome;
+
+    let biomeAssets: BiomeAssetPack | null = assetManager.getCachedBiomeAssets(biome);
+    const needsFetch = !biomeAssets;
+    if (needsFetch) {
+      loadingOverlay.show('Lade fotorealistische Strecken-Texturen…', progressOffset);
+      try {
+        biomeAssets = await assetManager.loadBiomeAssets(biome, (frac, label) => {
+          loadingOverlay.setProgress(progressOffset + frac * progressScale, label);
+        });
+      } catch (err) {
+        console.warn(`Biome asset fallback activated for ${biome}:`, err);
+        biomeAssets = null;
+      }
+    }
+
     if (stage) {
       engine.scene.remove(stage.group);
       stage.dispose();
@@ -342,69 +382,78 @@ function bootstrap(): void {
     particles.clear();
 
     const preset = GRAPHICS_PRESETS[storage.getSettings().graphicsQuality];
-    const nextStage = new SplineRallyStage(biome, pbrLibrary, engine.isMobileCoarse);
+    const nextStage = new SplineRallyStage(
+      biome,
+      pbrLibrary,
+      engine.isMobileCoarse,
+      biomeAssets,
+      coreAssets?.pineTreeScene ?? null
+    );
     stage = nextStage;
     nextStage.applyGraphicsPreset(preset);
     engine.scene.add(nextStage.group);
 
-    lighting.applyBiomeLighting(biome);
+    lighting.applyBiomeLighting(biome, biomeAssets?.skyEquirect ?? null);
     const hlMult = lighting.getHeadlightMultiplier();
     for (const m of carModels) m.setHeadlightMultiplier(hlMult);
     weather.setMode(nextStage.definition.weather);
     hud.setTrackMinimap(nextStage.spatial.frames, nextStage.definition.checkpointCount);
+
+    if (needsFetch) {
+      loadingOverlay.hide();
+    }
     return nextStage;
   };
 
   const launchRace = (mode: GameMode, biome: BiomeId, gridOrderIds?: readonly string[]) => {
+    if (isStageLoading) return;
+    isStageLoading = true;
     audio.unlock();
     currentMode = mode;
     resultsHandledForRace = false;
-    const loadedStage = loadBiomeStage(biome);
 
-    raceSession.setDifficulty(storage.getDifficulty());
-    raceSession.setupGrid(loadedStage.spatial, 'countdown', gridOrderIds);
+    void loadBiomeStage(biome)
+      .then((loadedStage) => {
+        raceSession.setDifficulty(storage.getDifficulty());
+        raceSession.setupGrid(loadedStage.spatial, 'countdown', gridOrderIds);
 
-    for (let i = 0; i < raceSession.entrants.length; i++) {
-      carModels[i]!.syncFromPhysics(raceSession.entrants[i]!.physics.state, 1 / 60);
-    }
+        for (let i = 0; i < raceSession.entrants.length; i++) {
+          carModels[i]!.syncFromPhysics(raceSession.entrants[i]!.physics.state, 1 / 60);
+        }
 
-    const playerState = raceSession.getPlayer().physics.state;
-    chaseCamera.snapToCar(playerState, carModels[0]!);
-    loadedStage.highlightCheckpoint(1);
-    hud.renderMinimap(raceSession.entrants, 1, true);
-    reflectionProbe.update(
-      engine.renderer,
-      engine.scene,
-      carModels[0]!.root,
-      playerState.x,
-      playerState.y,
-      playerState.z,
-      true
-    );
+        const playerState = raceSession.getPlayer().physics.state;
+        chaseCamera.snapToCar(playerState, carModels[0]!);
+        loadedStage.highlightCheckpoint(1);
+        hud.renderMinimap(raceSession.entrants, 1, true);
+        reflectionProbe.update(
+          engine.renderer,
+          engine.scene,
+          carModels[0]!.root,
+          playerState.x,
+          playerState.y,
+          playerState.z,
+          true
+        );
 
-    const diffLabel = DIFFICULTY_PRESETS[storage.getDifficulty()].label;
-    currentModeTag =
-      mode === 'championship'
-        ? `WM ${(championship.getState()?.stageIndex ?? 0) + 1}/3 · ${diffLabel}`
-        : `Einzel · ${diffLabel}`;
-    hud.setStageHeader(loadedStage.definition.name, currentModeTag);
+        const diffLabel = DIFFICULTY_PRESETS[storage.getDifficulty()].label;
+        currentModeTag =
+          mode === 'championship'
+            ? `WM ${(championship.getState()?.stageIndex ?? 0) + 1}/3 · ${diffLabel}`
+            : `Einzel · ${diffLabel}`;
+        hud.setStageHeader(loadedStage.definition.name, currentModeTag);
 
-    overlayMode = 'none';
-    menu.hide();
-    hud.setVisible(true);
-    touchControls.setVisible(true);
-    audio.setPaused(false);
+        overlayMode = 'none';
+        menu.hide();
+        hud.setVisible(true);
+        touchControls.setVisible(true);
+        audio.setPaused(false);
+      })
+      .finally(() => {
+        isStageLoading = false;
+      });
   };
 
   const openMainMenu = () => {
-    if (!stage) {
-      const loadedStage = loadBiomeStage('winter');
-      raceSession.setupGrid(loadedStage.spatial, 'idle');
-      for (let i = 0; i < raceSession.entrants.length; i++) {
-        carModels[i]!.syncFromPhysics(raceSession.entrants[i]!.physics.state, 1 / 60);
-      }
-    }
-
     overlayMode = 'menu';
     hud.setVisible(false);
     touchControls.setVisible(false);
@@ -618,7 +667,23 @@ function bootstrap(): void {
   hud.setShowFps(initialSettings.showFps);
   hud.setCameraMode('chase');
 
-  // 5. Boot onto live 3D Winter showcase behind the Main Menu
+  // 5. Load photorealistic Winter Alpine showcase & boot onto live 3D Main Menu
+  const initialStage = await loadBiomeStage('winter', 0.42, 0.58);
+  raceSession.setupGrid(initialStage.spatial, 'idle');
+  for (let i = 0; i < raceSession.entrants.length; i++) {
+    carModels[i]!.syncFromPhysics(raceSession.entrants[i]!.physics.state, 1 / 60);
+  }
+  const initPlayer = raceSession.getPlayer().physics.state;
+  reflectionProbe.update(
+    engine.renderer,
+    engine.scene,
+    carModels[0]!.root,
+    initPlayer.x,
+    initPlayer.y,
+    initPlayer.z,
+    true
+  );
+  loadingOverlay.hide();
   openMainMenu();
   engine.start();
 
@@ -627,11 +692,13 @@ function bootstrap(): void {
       engine.dispose();
       audio.dispose();
       touchControls.dispose();
+      loadingOverlay.dispose();
       lighting.dispose();
       weather.dispose();
       reflectionProbe.dispose();
       postProcessing.dispose();
       stage?.dispose();
+      assetManager.dispose();
       pbrLibrary.dispose();
       input.dispose();
       particles.dispose();
@@ -640,4 +707,4 @@ function bootstrap(): void {
   }
 }
 
-bootstrap();
+void bootstrap();
