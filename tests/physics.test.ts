@@ -43,7 +43,7 @@ function runSteps(
   console.log(`PASS [Braking & Nose Dive]: ${speedBefore.toFixed(1)} -> ${car.state.speedKmh.toFixed(1)} km/h, Pitch ${(car.state.bodyPitch * 180 / Math.PI).toFixed(2)}°`);
 }
 
-// 3. Reverse gear from standstill
+// 3. Reverse gear from standstill (auto-reverse on brake & dedicated R button on snow)
 {
   const car = new RallyCarPhysics();
   runSteps(car, 1.5, { throttle: 0, brake: 1, steer: 0, handbrake: false }, SURFACES.gravel);
@@ -51,7 +51,12 @@ function runSteps(
   assert.equal(car.state.gear, -1, 'Expected Reverse gear (-1)');
   assert.equal(car.state.isReversing, true, 'Expected reverse lights active');
   assert.ok(car.state.z > 2, `Expected car reversing toward +Z, got z=${car.state.z.toFixed(2)}`);
-  console.log(`PASS [Reverse]: ${car.state.speedKmh.toFixed(1)} km/h, z=+${car.state.z.toFixed(2)}m`);
+
+  const snowCar = new RallyCarPhysics();
+  runSteps(snowCar, 1.4, { throttle: 0, brake: 0, reverse: 1, steer: 0, handbrake: false }, SURFACES.snow);
+  assert.equal(snowCar.state.gear, -1, 'Expected dedicated R button to engage Reverse (-1) on snow');
+  assert.ok(snowCar.state.speedKmh > 18, `Expected strong snow reverse speed, got ${snowCar.state.speedKmh.toFixed(1)} km/h`);
+  console.log(`PASS [Reverse]: Gravel=${car.state.speedKmh.toFixed(1)} km/h, Snow(R)=${snowCar.state.speedKmh.toFixed(1)} km/h`);
 }
 
 // 4. Steering & Body Roll sign check (Left turn = +heading, roof leans right = negative roll)

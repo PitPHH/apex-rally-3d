@@ -3,8 +3,10 @@ import { PLAYER_PROFILE, type CarLiverySpec } from '../ai/RacerProfiles.ts';
 import type { CarPhysicsState } from '../physics/RallyCarPhysics.ts';
 import { RALLY_CAR_CONFIG, type VehicleConfig } from '../physics/VehicleConfig.ts';
 import {
+  createCarLiveryPbrMaps,
   createNumberPlateTexture,
   getAutomotiveTexturePack,
+  type CarLiveryPbrMaps,
 } from '../shaders/CarTextureFactory.ts';
 
 export interface RallyCarModelOptions {
@@ -27,8 +29,9 @@ interface WheelAssembly {
 
 /**
  * Photorealistic Sculpted WRC Rally1 3D Vehicle built from beveled ExtrudeGeometry
- * bodywork, woven carbon-fiber aero, metallic flake Clearcoat paint, internal roll cage,
- * glowing brake rotors, 10-spoke rally alloys, soft optical headlight beams, and dynamic brake lights.
+ * bodywork, 1024px UV-mapped WRC livery/panel-seam/dirt PBR skins, woven carbon-fiber aero,
+ * mirror Clearcoat paint with live PMREM reflections, internal roll cage, glowing brake rotors,
+ * 10-spoke rally alloys, soft optical headlight beams, and dynamic brake/reverse lights.
  */
 export class RallyCarModel {
   public readonly root: THREE.Group;
@@ -65,6 +68,7 @@ export class RallyCarModel {
     const enableSpotLights = isLegacyConfig ? true : (options.enableSpotLights ?? true);
 
     const autoTex = getAutomotiveTexturePack();
+    const liveryMaps = createCarLiveryPbrMaps(this.livery);
 
     this.root = new THREE.Group();
     this.root.name = `RallyCar_${this.livery.numberText}`;
@@ -74,56 +78,56 @@ export class RallyCarModel {
     this.chassisPivot.position.y = 0.34;
     this.root.add(this.chassisPivot);
 
-    // Metallic Flake Automotive Clearcoat Paint (MeshPhysicalMaterial)
+    // High-gloss Mirror Clearcoat Metallic Paint (reflects live PMREM CubeCamera sky/sun/terrain!)
     const bodyPrimaryMat = new THREE.MeshPhysicalMaterial({
       color: this.livery.primaryColor,
-      metalness: 0.62,
-      roughness: 0.22,
+      metalness: 0.5,
+      roughness: 0.13,
       normalMap: autoTex.paintFlakeNormal,
-      normalScale: new THREE.Vector2(0.08, 0.08),
+      normalScale: new THREE.Vector2(0.035, 0.035),
       clearcoat: 1.0,
-      clearcoatRoughness: 0.055,
+      clearcoatRoughness: 0.02,
       reflectivity: 1.0,
-      envMapIntensity: 1.6,
+      envMapIntensity: 2.75,
     });
     const liveryAccentMat = new THREE.MeshPhysicalMaterial({
       color: this.livery.accentColor,
-      metalness: 0.25,
-      roughness: 0.24,
-      clearcoat: 0.95,
-      clearcoatRoughness: 0.08,
-      envMapIntensity: 1.3,
+      metalness: 0.32,
+      roughness: 0.16,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.03,
+      envMapIntensity: 2.3,
     });
     const liveryStripeMat = new THREE.MeshPhysicalMaterial({
       color: this.livery.stripeColor,
-      metalness: 0.14,
-      roughness: 0.26,
-      clearcoat: 0.9,
-      clearcoatRoughness: 0.09,
-      envMapIntensity: 1.2,
+      metalness: 0.18,
+      roughness: 0.18,
+      clearcoat: 0.95,
+      clearcoatRoughness: 0.04,
+      envMapIntensity: 2.1,
     });
     const glassMat = new THREE.MeshPhysicalMaterial({
-      color: 0x09131f,
-      metalness: 0.12,
-      roughness: 0.04,
+      color: 0x07101c,
+      metalness: 0.2,
+      roughness: 0.02,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.03,
+      clearcoatRoughness: 0.015,
       reflectivity: 1.0,
       transparent: true,
-      opacity: 0.56,
-      envMapIntensity: 2.1,
+      opacity: 0.72,
+      envMapIntensity: 3.3,
     });
     // Real 2x2 Twill Woven Carbon Fiber for WRC aero kit
     const carbonMat = new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
       map: autoTex.carbonAlbedo,
       normalMap: autoTex.carbonNormal,
-      normalScale: new THREE.Vector2(0.45, 0.45),
-      metalness: 0.32,
-      roughness: 0.34,
-      clearcoat: 0.65,
-      clearcoatRoughness: 0.16,
-      envMapIntensity: 1.05,
+      normalScale: new THREE.Vector2(0.5, 0.5),
+      metalness: 0.35,
+      roughness: 0.28,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.08,
+      envMapIntensity: 1.65,
     });
     const mudflapRedMat = new THREE.MeshStandardMaterial({
       color: 0xc81e1e,
@@ -132,9 +136,9 @@ export class RallyCarModel {
     });
     const rollCageMat = new THREE.MeshStandardMaterial({
       color: 0xe8eff7,
-      metalness: 0.7,
-      roughness: 0.22,
-      envMapIntensity: 1.0,
+      metalness: 0.78,
+      roughness: 0.18,
+      envMapIntensity: 1.6,
     });
     const interiorDarkMat = new THREE.MeshStandardMaterial({
       color: 0x12161c,
@@ -147,17 +151,18 @@ export class RallyCarModel {
       map: autoTex.brakeRotorMap,
       emissive: 0xff3b00,
       emissiveIntensity: 0.0,
-      metalness: 0.9,
-      roughness: 0.24,
-      envMapIntensity: 1.2,
+      metalness: 0.92,
+      roughness: 0.2,
+      envMapIntensity: 1.8,
     });
 
     const plateTex = createNumberPlateTexture(this.livery.numberText, this.livery.accentColor);
     this.numberPlateMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: plateTex ?? undefined,
-      roughness: 0.3,
-      metalness: 0.08,
+      roughness: 0.22,
+      metalness: 0.1,
+      envMapIntensity: 1.5,
     });
 
     this.reflectiveMaterials.push(
@@ -195,7 +200,15 @@ export class RallyCarModel {
       roughness: 0.16,
     });
 
-    this.buildSculptedBody(bodyPrimaryMat, liveryAccentMat, liveryStripeMat, carbonMat, mudflapRedMat);
+    this.buildSculptedBody(
+      bodyPrimaryMat,
+      liveryAccentMat,
+      liveryStripeMat,
+      carbonMat,
+      mudflapRedMat,
+      liveryMaps,
+      autoTex.grilleAlbedo
+    );
     this.buildCabinAndRollCage(bodyPrimaryMat, glassMat, rollCageMat, interiorDarkMat, liveryAccentMat, carbonMat);
     this.buildWrcSpoiler(bodyPrimaryMat, carbonMat, liveryAccentMat);
 
@@ -267,18 +280,56 @@ export class RallyCarModel {
     accentMat: THREE.Material,
     stripeMat: THREE.Material,
     carbonMat: THREE.Material,
-    mudflapMat: THREE.Material
+    mudflapMat: THREE.Material,
+    liveryMaps: CarLiveryPbrMaps,
+    grilleAlbedo: THREE.CanvasTexture | null
   ): void {
     const c = this.chassisPivot;
 
+    // High-res 1K Clearcoat Automotive Side, Hood & Rear Tailgate PBR materials
+    const sideSkinMat = new THREE.MeshPhysicalMaterial({
+      color: 0xffffff,
+      map: liveryMaps.sideAlbedo ?? undefined,
+      normalMap: liveryMaps.sideNormal ?? undefined,
+      normalScale: new THREE.Vector2(0.75, 0.75),
+      roughnessMap: liveryMaps.sideRoughness ?? undefined,
+      roughness: 1.0,
+      metalness: 0.46,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.025,
+      reflectivity: 1.0,
+      envMapIntensity: 2.7,
+    });
+    const hoodSkinMat = new THREE.MeshPhysicalMaterial({
+      color: 0xffffff,
+      map: liveryMaps.hoodAlbedo ?? undefined,
+      normalMap: liveryMaps.hoodNormal ?? undefined,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughness: 0.13,
+      metalness: 0.48,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.02,
+      reflectivity: 1.0,
+      envMapIntensity: 2.85,
+    });
+    const rearSkinMat = new THREE.MeshPhysicalMaterial({
+      color: 0xffffff,
+      map: liveryMaps.rearAlbedo ?? undefined,
+      roughness: 0.22,
+      metalness: 0.42,
+      clearcoat: 0.95,
+      clearcoatRoughness: 0.04,
+      envMapIntensity: 2.5,
+    });
+    this.reflectiveMaterials.push(sideSkinMat, hoodSkinMat, rearSkinMat);
+
     // 1. Sculpted beveled lower rally body silhouette extruded across width (1.58m + bevels -> 1.74m)
-    // Shape X maps to car Z (-2.02 front -> +2.02 rear), Shape Y maps to height above chassisPivot
     const bodyProfile = new THREE.Shape();
     bodyProfile.moveTo(-2.0, 0.14);
-    bodyProfile.quadraticCurveTo(-2.06, 0.34, -1.9, 0.45);  // Rounded nose bumper
-    bodyProfile.quadraticCurveTo(-1.35, 0.58, -0.68, 0.62); // Curved aerodynamic hood
-    bodyProfile.lineTo(1.72, 0.65);                         // Rising shoulder beltline
-    bodyProfile.quadraticCurveTo(1.98, 0.62, 2.02, 0.44);   // Sculpted rear hatch lip
+    bodyProfile.quadraticCurveTo(-2.06, 0.34, -1.9, 0.45);
+    bodyProfile.quadraticCurveTo(-1.35, 0.58, -0.68, 0.62);
+    bodyProfile.lineTo(1.72, 0.65);
+    bodyProfile.quadraticCurveTo(1.98, 0.62, 2.02, 0.44);
     bodyProfile.lineTo(1.98, 0.16);
     bodyProfile.lineTo(-2.0, 0.14);
 
@@ -290,7 +341,6 @@ export class RallyCarModel {
       bevelSegments: 4,
       curveSegments: 14,
     });
-    // Center along extrusion Z, then rotate so profile X aligns to car Z and extrusion depth aligns to car X
     bodyGeo.translate(0, 0, -0.78);
     bodyGeo.rotateY(-Math.PI / 2);
     const bodyShell = new THREE.Mesh(bodyGeo, bodyMat);
@@ -298,7 +348,7 @@ export class RallyCarModel {
     bodyShell.receiveShadow = true;
     c.add(bodyShell);
 
-    // 2. Sculpted beveled widebody rally fender flares (front & rear)
+    // 2. Sculpted beveled widebody rally fender flares (front & rear) + 1K UV-mapped side door livery skins
     const archProfile = new THREE.Shape();
     archProfile.moveTo(-0.5, 0.08);
     archProfile.quadraticCurveTo(-0.46, 0.48, 0, 0.5);
@@ -319,6 +369,8 @@ export class RallyCarModel {
     flareGeo.translate(0, 0, -0.07);
     flareGeo.rotateY(-Math.PI / 2);
 
+    const sideSkinGeo = new THREE.PlaneGeometry(1.72, 0.48);
+
     for (const side of [-1, 1]) {
       const fFlare = new THREE.Mesh(flareGeo, bodyMat);
       fFlare.position.set(side * 0.87, 0.08, -1.28);
@@ -333,16 +385,12 @@ export class RallyCarModel {
       rFlare.receiveShadow = true;
       c.add(rFlare);
 
-      // Door start-number plates & tapered motorsport side stripes
-      const doorPlate = new THREE.Mesh(new THREE.PlaneGeometry(0.54, 0.36), this.numberPlateMat);
-      doorPlate.position.set(side * 0.882, 0.38, 0.04);
-      doorPlate.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
-      c.add(doorPlate);
-
-      const sideAccent = this.makeBox(0.022, 0.08, 1.72, accentMat, side * 0.875, 0.24, 0.14);
-      c.add(sideAccent);
-      const sideStripe = this.makeBox(0.02, 0.035, 1.62, stripeMat, side * 0.876, 0.18, 0.14);
-      c.add(sideStripe);
+      // Flush 1024x512 textured side door panel (panel seams, start number, WRC stripes, fender vents, road grime)
+      const sideSkin = new THREE.Mesh(sideSkinGeo, sideSkinMat);
+      sideSkin.position.set(side * 0.874, 0.39, 0.02);
+      sideSkin.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
+      sideSkin.receiveShadow = true;
+      c.add(sideSkin);
 
       // Woven carbon aero side skirts & red flexible rally mudflaps
       c.add(this.makeBox(0.14, 0.085, 1.56, carbonMat, side * 0.88, 0.07, 0.0));
@@ -354,35 +402,44 @@ export class RallyCarModel {
       c.add(rFlap);
     }
 
-    // 3. Sculpted hood turbo intercooler scoop + hood stripes + carbon vents
-    const scoopGeo = new THREE.BoxGeometry(0.56, 0.085, 0.48);
+    // 3. Flush 1024x1024 UV-mapped Hood Skin (racing stripes, carbon heat louvers, hood pins, panel seams)
+    const hoodSkin = new THREE.Mesh(new THREE.PlaneGeometry(1.52, 1.28), hoodSkinMat);
+    hoodSkin.position.set(0, 0.608, -1.29);
+    hoodSkin.rotation.x = -Math.PI / 2 + 0.12;
+    hoodSkin.receiveShadow = true;
+    c.add(hoodSkin);
+
+    // Sculpted hood turbo intercooler scoop + rear stripe accent
+    const scoopGeo = new THREE.BoxGeometry(0.54, 0.075, 0.44);
     const scoop = new THREE.Mesh(scoopGeo, bodyMat);
-    scoop.position.set(0, 0.64, -1.2);
+    scoop.position.set(0, 0.645, -1.22);
     scoop.rotation.x = 0.1;
     scoop.castShadow = true;
     c.add(scoop);
-    c.add(this.makeBox(0.46, 0.055, 0.06, carbonMat, 0, 0.64, -1.43));
+    c.add(this.makeBox(0.44, 0.048, 0.06, carbonMat, 0, 0.645, -1.43));
+    c.add(this.makeBox(0.16, 0.012, 0.36, stripeMat, 0, 0.684, -1.22));
 
-    const hoodCenterStripe = this.makeBox(0.24, 0.012, 1.24, stripeMat, 0, 0.605, -1.28);
-    hoodCenterStripe.rotation.x = 0.125;
-    c.add(hoodCenterStripe);
-    for (const s of [-0.17, 0.17]) {
-      const aStripe = this.makeBox(0.052, 0.014, 1.24, accentMat, s, 0.605, -1.28);
-      aStripe.rotation.x = 0.125;
-      c.add(aStripe);
-    }
+    // Flush 1024x512 Rear Tailgate & Rally License Plate Panel (prominently visible from Chase Camera!)
+    const rearPanel = new THREE.Mesh(new THREE.PlaneGeometry(1.56, 0.42), rearSkinMat);
+    rearPanel.position.set(0, 0.395, 2.026);
+    rearPanel.receiveShadow = true;
+    c.add(rearPanel);
 
-    // 4. Protective carbon undertray, front intercooler grille, front aero splitter & canards
+    // 4. Protective carbon undertray, 512px Honeycomb Front Intercooler Grille, aero splitter & canards
     c.add(this.makeBox(1.56, 0.14, 3.84, carbonMat, 0, 0.07, 0.02));
-    c.add(this.makeBox(1.12, 0.2, 0.08, carbonMat, 0, 0.26, -2.07));
-    // Metallic intercooler core visible inside front grille
-    const intercoolerMat = new THREE.MeshStandardMaterial({
-      color: 0xaab4be,
-      metalness: 0.85,
-      roughness: 0.32,
+    const grilleMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: grilleAlbedo ?? undefined,
+      metalness: 0.72,
+      roughness: 0.34,
+      envMapIntensity: 1.5,
     });
-    this.reflectiveMaterials.push(intercoolerMat);
-    c.add(this.makeBox(0.94, 0.14, 0.04, intercoolerMat, 0, 0.25, -2.09));
+    this.reflectiveMaterials.push(grilleMat);
+    const frontGrille = new THREE.Mesh(new THREE.PlaneGeometry(1.16, 0.22), grilleMat);
+    frontGrille.position.set(0, 0.255, -2.092);
+    frontGrille.rotation.y = Math.PI;
+    c.add(frontGrille);
+    c.add(this.makeBox(1.18, 0.22, 0.06, carbonMat, 0, 0.255, -2.06));
 
     const splitter = this.makeBox(1.9, 0.04, 0.34, carbonMat, 0, 0.09, -2.04);
     c.add(splitter);
@@ -392,17 +449,17 @@ export class RallyCarModel {
       c.add(canard);
     }
 
-    // 5. Rear carbon diffuser with vertical aero strakes + titanium blue-tipped exhaust
+    // 5. Rear carbon diffuser with vertical aero strakes + titanium exhaust
     c.add(this.makeBox(1.48, 0.16, 0.22, carbonMat, 0, 0.13, 2.04));
     for (let i = -1.5; i <= 1.5; i += 1) {
       c.add(this.makeBox(0.024, 0.14, 0.24, carbonMat, i * 0.34, 0.13, 2.08));
     }
 
     const exhaustMat = new THREE.MeshStandardMaterial({
-      color: 0xc8d2dc,
-      metalness: 0.95,
-      roughness: 0.14,
-      envMapIntensity: 1.6,
+      color: 0xd4dde6,
+      metalness: 0.96,
+      roughness: 0.1,
+      envMapIntensity: 2.4,
     });
     this.reflectiveMaterials.push(exhaustMat);
     const exhaust = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.064, 0.28, 16), exhaustMat);

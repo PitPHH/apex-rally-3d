@@ -1,18 +1,20 @@
 import * as THREE from 'three';
 
 /**
- * Dynamic real-time environment reflection probe mounted to the player car.
+ * Dynamic real-time PMREM environment reflection probe mounted to the player car.
  *
- * Uses a 256px (High / iPhone 60 FPS) or 512px (Ultra Photoreal) THREE.CubeCamera
- * updated on a staggered cadence to deliver live sky, sun, mountain, and terrain reflections
- * on metallic Clearcoat paint & glass.
+ * Uses a Safari/WebGL2-safe UnsignedByteType THREE.CubeCamera piped through
+ * THREE.PMREMGenerator.fromCubemap() to produce a true prefiltered CubeUV environment map
+ * (`scene.environment`) with razor-sharp Clearcoat mirror reflections & physically accurate
+ * roughness blur on paint, glass, alloys, chrome, ice patches, and wet mud puddles.
  */
 export class ReflectionProbe {
   public renderTarget: THREE.WebGLCubeRenderTarget;
   public cubeCamera: THREE.CubeCamera;
-  public envMap: THREE.CubeTexture;
+  public envMap: THREE.Texture | null = null;
 
-  private readonly supportsHalfFloat: boolean;
+  private readonly pmremGenerator: THREE.PMREMGenerator;
+  private pmremTarget: THREE.WebGLRenderTarget | null = null;
   private resolution: number;
   private updateIntervalFrames: number;
   private frameCounter = 0;
@@ -25,15 +27,11 @@ export class ReflectionProbe {
   ) {
     this.updateIntervalFrames = Math.max(1, updateIntervalFrames);
     this.resolution = resolution;
-
-    // Prefer HalfFloatType for HDR ACES specular highlights when supported (WebGL2 standard)
-    this.supportsHalfFloat =
-      renderer.capabilities.isWebGL2 ||
-      renderer.extensions.has('OES_texture_half_float');
+    this.pmremGenerator = new THREE.PMREMGenerator(renderer);
+    this.pmremGenerator.compileCubemapShader();
 
     this.renderTarget = this.createCubeTarget(this.resolution);
-    this.cubeCamera = new THREE.CubeCamera(0.35, 560, this.renderTarget);
-    this.envMap = this.renderTarget.texture;
+    this.cubeCamera = new THREE.CubeCamera(0.4, 580, this.renderTarget);
   }
 
   public setUpdateInterval(frames: number): void {
@@ -46,22 +44,21 @@ export class ReflectionProbe {
 
   /**
    * Switches CubeCamera resolution (e.g. 256px High <-> 512px Ultra).
-   * Returns true if a new envMap texture was allocated and needs re-binding on materials.
    */
   public setResolution(resolution: number): boolean {
     if (resolution === this.resolution) return false;
     this.resolution = resolution;
     this.renderTarget.dispose();
     this.renderTarget = this.createCubeTarget(this.resolution);
-    this.cubeCamera = new THREE.CubeCamera(0.35, 560, this.renderTarget);
-    this.envMap = this.renderTarget.texture;
+    this.cubeCamera = new THREE.CubeCamera(0.4, 580, this.renderTarget);
     this.hasInitialCapture = false;
     return true;
   }
 
   /**
-   * Updates the CubeCamera at the car's world position every N frames (or immediately on force).
-   * Temporarily hides `carRoot` so the car never reflects its own interior geometry.
+   * Captures the live 360-degree environment around the player car every N frames
+   * (or immediately on force), converts it via PMREMGenerator into a CubeUV IBL map,
+   * and writes it directly into `scene.environment` so every PBR material updates seamlessly.
    */
   public update(
     renderer: THREE.WebGLRenderer,
@@ -83,12 +80,24 @@ export class ReflectionProbe {
       return false;
     }
 
-    this.cubeCamera.position.set(carX, carY + 0.82, carZ);
+    this.cubeCamera.position.set(carX, carY + 0.92, carZ);
 
     const prevVisible = carRoot.visible;
+    const prevToneMapping = renderer.toneMapping;
     carRoot.visible = false;
+    // Capture linear scene values cleanly into cubemap (ACES runs once in main OutputPass)
+    renderer.toneMapping = THREE.NoToneMapping;
     this.cubeCamera.update(renderer, scene);
+    renderer.toneMapping = prevToneMapping;
     carRoot.visible = prevVisible;
+
+    const nextPmrem = this.pmremGenerator.fromCubemap(this.renderTarget.texture);
+    if (this.pmremTarget) {
+      this.pmremTarget.dispose();
+    }
+    this.pmremTarget = nextPmrem;
+    this.envMap = nextPmrem.texture;
+    scene.environment = this.envMap;
 
     this.hasInitialCapture = true;
     return true;
@@ -96,13 +105,17 @@ export class ReflectionProbe {
 
   public dispose(): void {
     this.renderTarget.dispose();
+    this.pmremTarget?.dispose();
+    this.pmremGenerator.dispose();
   }
 
   private createCubeTarget(resolution: number): THREE.WebGLCubeRenderTarget {
+    // UnsignedByteType + generateMipmaps:false is 100% compliant on all iOS Safari / Metal WebGL2 GPUs;
+    // PMREMGenerator builds the full prefiltered roughness mip pyramid cleanly in CubeUV format.
     return new THREE.WebGLCubeRenderTarget(resolution, {
-      type: this.supportsHalfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType,
-      generateMipmaps: true,
-      minFilter: THREE.LinearMipmapLinearFilter,
+      type: THREE.UnsignedByteType,
+      generateMipmaps: false,
+      minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
     });
   }

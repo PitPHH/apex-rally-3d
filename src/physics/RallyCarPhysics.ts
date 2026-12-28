@@ -230,6 +230,7 @@ export class RallyCarPhysics {
 
     const throttle = clamp(input.throttle, 0, 1);
     const brake = clamp(input.brake, 0, 1);
+    const reversePedal = clamp(input.reverse ?? 0, 0, 1);
     const rawSteer = clamp(input.steer, -1, 1);
     const handbrake = input.handbrake;
 
@@ -281,15 +282,17 @@ export class RallyCarPhysics {
     const frontSteerRad = -s.steerSmoothed * maxSteerAtSpeed + counterAssist;
     s.frontWheelSteerAngle = clamp(frontSteerRad, -cfg.maxSteerAngleRad, cfg.maxSteerAngleRad);
 
-    // 3. Longitudinal dynamics (drive, brake, reverse, slope gravity, deep-sand rolling drag)
+    // 3. Longitudinal dynamics (drive, brake, dedicated & auto reverse, slope gravity, deep-sand drag)
     let longForce = 0;
     let isBraking = false;
     let isReversing = false;
 
     const forwardSpeedNorm = clamp(Math.max(0, vFwd) / cfg.maxForwardSpeedMs, 0, 1.15);
     const torqueCurve = Math.max(0.18, 1.12 - 0.72 * Math.pow(forwardSpeedNorm, 1.35));
+    // Guarantee reliable reverse traction even on steep snowy/muddy banks so the player never gets stuck
+    const reverseGrip = Math.max(0.82, effectiveGrip);
 
-    if (throttle > 0.01) {
+    if (throttle > 0.01 && reversePedal < 0.05) {
       if (vFwd < -1.0) {
         longForce += cfg.maxBrakeForceN * throttle * effectiveGrip;
         isBraking = true;
@@ -299,15 +302,25 @@ export class RallyCarPhysics {
       }
     }
 
-    if (brake > 0.01) {
-      if (vFwd > 0.75) {
+    if (reversePedal > 0.01) {
+      if (vFwd > 2.2) {
+        longForce -= cfg.maxBrakeForceN * reversePedal * Math.max(0.75, effectiveGrip);
+        isBraking = true;
+      } else {
+        isReversing = true;
+        const revNorm = clamp(Math.abs(Math.min(0, vFwd)) / cfg.maxReverseSpeedMs, 0, 1);
+        const revScale = Math.max(0.15, 1 - revNorm);
+        longForce -= cfg.maxReverseForceN * reversePedal * revScale * reverseGrip;
+      }
+    } else if (brake > 0.01) {
+      if (vFwd > 1.25) {
         longForce -= cfg.maxBrakeForceN * brake * effectiveGrip;
         isBraking = true;
       } else if (throttle < 0.05) {
         isReversing = true;
-        const revNorm = clamp(Math.abs(vFwd) / cfg.maxReverseSpeedMs, 0, 1);
-        const revScale = Math.max(0, 1 - revNorm);
-        longForce -= cfg.maxReverseForceN * brake * revScale * effectiveGrip;
+        const revNorm = clamp(Math.abs(Math.min(0, vFwd)) / cfg.maxReverseSpeedMs, 0, 1);
+        const revScale = Math.max(0.15, 1 - revNorm);
+        longForce -= cfg.maxReverseForceN * brake * revScale * reverseGrip;
       }
     }
 
@@ -319,7 +332,7 @@ export class RallyCarPhysics {
     const slopeGravityForce = -cfg.massKg * 9.81 * Math.sin(s.terrainPitch) * 0.65;
 
     const engineBrakeForce =
-      throttle < 0.05 && brake < 0.05 && Math.abs(vFwd) > 0.2
+      throttle < 0.05 && brake < 0.05 && reversePedal < 0.05 && Math.abs(vFwd) > 0.2
         ? -Math.sign(vFwd) * 950
         : 0;
     const rollingForce =
@@ -338,7 +351,13 @@ export class RallyCarPhysics {
     const longAccel = longForce / cfg.massKg;
     vFwd += longAccel * dt;
 
-    if (throttle < 0.02 && brake < 0.02 && Math.abs(vFwd) < 0.14 && Math.abs(s.terrainPitch) < 0.03) {
+    if (
+      throttle < 0.02 &&
+      brake < 0.02 &&
+      reversePedal < 0.02 &&
+      Math.abs(vFwd) < 0.14 &&
+      Math.abs(s.terrainPitch) < 0.03
+    ) {
       vFwd = 0;
     }
     vFwd = clamp(

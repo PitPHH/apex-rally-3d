@@ -17,12 +17,12 @@ export interface SkyDomeHandle {
 }
 
 /**
- * Procedural WebGL2 atmospheric skybox dome with Rayleigh horizon gradient,
- * Mie sun scattering, crisp solar disc, and soft procedural high-altitude clouds
- * so the CubeCamera captures rich sky reflections on the car clearcoat & glass.
+ * High-contrast photorealistic atmospheric skybox dome with Rayleigh gradient,
+ * bright horizon reflection band, crisp HDR solar corona, and multi-layered backlit clouds
+ * so PMREM CubeCamera reflections gleam vividly across car paint, glass, ice, and puddles.
  */
 export function createSkyDome(initialPalette: SkyPalette): SkyDomeHandle {
-  const geometry = new THREE.SphereGeometry(520, 32, 20);
+  const geometry = new THREE.SphereGeometry(520, 40, 24);
 
   const uniforms = {
     uTopColor: { value: new THREE.Color(initialPalette.topColor) },
@@ -79,11 +79,11 @@ export function createSkyDome(initialPalette: SkyPalette): SkyDomeHandle {
 
       float cloudFbm( vec2 p ) {
         float v = 0.0;
-        float a = 0.52;
-        for ( int i = 0; i < 4; i++ ) {
+        float a = 0.54;
+        for ( int i = 0; i < 5; i++ ) {
           v += a * noise2D( p );
-          p = p * 2.04 + vec2( 11.7, 7.3 );
-          a *= 0.5;
+          p = p * 2.06 + vec2( 11.7, 7.3 );
+          a *= 0.48;
         }
         return v;
       }
@@ -92,23 +92,32 @@ export function createSkyDome(initialPalette: SkyPalette): SkyDomeHandle {
         vec3 dir = normalize( vWorldDir );
         float h = dir.y;
 
-        // Atmospheric Rayleigh gradient + ground horizon blend
-        vec3 sky = mix( uHorizonColor, uTopColor, pow( clamp( h, 0.0, 1.0 ), 0.52 ) );
-        sky = mix( uGroundColor, sky, smoothstep( -0.09, 0.045, h ) );
+        // Crisp Rayleigh sky gradient + bright automotive-studio horizon reflection band
+        vec3 sky = mix( uHorizonColor, uTopColor, pow( clamp( h, 0.0, 1.0 ), 0.48 ) );
+        float horizonGlow = exp( -abs( h ) * 11.0 );
+        sky += mix( uHorizonColor, uSunColor, 0.35 ) * horizonGlow * 0.28;
+        sky = mix( uGroundColor, sky, smoothstep( -0.06, 0.025, h ) );
 
-        // Mie forward scattering around the sun + crisp solar disc
+        // Rich Mie atmospheric scattering + brilliant solar disc for crisp clearcoat highlights
         float sunDot = max( dot( dir, uSunDir ), 0.0 );
-        sky += uSunColor * pow( sunDot, 8.0 ) * 0.34;
-        sky += uSunColor * pow( sunDot, 64.0 ) * 0.55;
-        sky += uSunColor * smoothstep( 0.9968, 0.9993, sunDot ) * 1.45;
+        sky += uSunColor * pow( sunDot, 6.0 ) * 0.36;
+        sky += uSunColor * pow( sunDot, 48.0 ) * 0.72;
+        sky += uSunColor * smoothstep( 0.9962, 0.9991, sunDot ) * 2.4;
 
-        // High-altitude procedural clouds (projected onto virtual sky plane)
-        if ( h > 0.03 ) {
-          vec2 cloudUv = dir.xz / ( h + 0.18 ) * 1.15 + vec2( uTime * 0.008, uTime * 0.003 );
-          float c = cloudFbm( cloudUv );
-          float cloudMask = smoothstep( 0.48, 0.78, c ) * smoothstep( 0.03, 0.24, h );
-          vec3 litCloud = mix( uCloudColor, uSunColor, pow( sunDot, 4.0 ) * 0.42 );
-          sky = mix( sky, litCloud, cloudMask * 0.58 );
+        // Dual-layer sculpted clouds with silver-lining sunlit edges & soft shadowed bases
+        if ( h > 0.02 ) {
+          vec2 cloudUv = dir.xz / ( h + 0.16 ) * 1.12 + vec2( uTime * 0.007, uTime * 0.0025 );
+          float c1 = cloudFbm( cloudUv );
+          float c2 = cloudFbm( cloudUv * 1.9 + vec2( 4.2, -2.8 ) );
+          float density = c1 * 0.72 + c2 * 0.28;
+          float cloudMask = smoothstep( 0.44, 0.76, density ) * smoothstep( 0.02, 0.22, h );
+
+          // Directional cloud lighting (brighter toward sun, cooler undersides)
+          float sunEdge = smoothstep( 0.44, 0.62, density ) * pow( sunDot, 3.0 );
+          vec3 cloudShadow = uCloudColor * 0.72;
+          vec3 cloudBright = mix( uCloudColor * 1.15, uSunColor * 1.3, 0.38 + sunEdge * 0.5 );
+          vec3 litCloud = mix( cloudShadow, cloudBright, smoothstep( 0.46, 0.78, c1 ) );
+          sky = mix( sky, litCloud, cloudMask * 0.72 );
         }
 
         gl_FragColor = vec4( sky, 1.0 );

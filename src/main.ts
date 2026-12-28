@@ -47,7 +47,7 @@ function bootstrap(): void {
 
   const initialSettings = storage.getSettings();
   const audio = new AudioEngine(initialSettings.soundEnabled);
-  const touchControls = new TouchControls(appRoot);
+  const touchControls = new TouchControls(appRoot, () => audio.unlock());
 
   let lighting!: LightingSystem;
   let pbrLibrary!: PbrMaterialLibrary;
@@ -276,7 +276,6 @@ function bootstrap(): void {
       livery: profile.livery,
       enableSpotLights: profile.isPlayer,
     });
-    model.setEnvironmentMap(reflectionProbe.envMap);
     carModels.push(model);
     engine.scene.add(model.root);
   }
@@ -290,11 +289,7 @@ function bootstrap(): void {
     const preset = GRAPHICS_PRESETS[quality];
     storage.updateSettings({ graphicsQuality: quality });
     reflectionProbe.setUpdateInterval(preset.reflectionUpdateInterval);
-    const envMapChanged = reflectionProbe.setResolution(preset.reflectionResolution);
-    if (envMapChanged) {
-      for (const m of carModels) m.setEnvironmentMap(reflectionProbe.envMap);
-      stage?.setEnvironmentMap(reflectionProbe.envMap);
-    }
+    reflectionProbe.setResolution(preset.reflectionResolution);
     postProcessing.applyQuality({
       enabled: preset.postProcessingEnabled,
       bloomStrength: preset.bloomStrength,
@@ -350,7 +345,6 @@ function bootstrap(): void {
     const nextStage = new SplineRallyStage(biome, pbrLibrary, engine.isMobileCoarse);
     stage = nextStage;
     nextStage.applyGraphicsPreset(preset);
-    nextStage.setEnvironmentMap(reflectionProbe.envMap);
     engine.scene.add(nextStage.group);
 
     lighting.applyBiomeLighting(biome);

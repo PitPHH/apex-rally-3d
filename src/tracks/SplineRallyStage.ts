@@ -12,10 +12,11 @@ import {
   buildOrganicConiferCanopyGeometry,
   buildOrganicSandstoneRockGeometry,
   buildOrganicTrunkGeometry,
-  createBarkTexture,
+  createBarkPbrTextures,
+  createBiomeBankPbrTextures,
   createChevronBoardTexture,
-  createPineFoliageTexture,
-  createSandstoneTexture,
+  createPineFoliagePbrTextures,
+  createSandstonePbrTextures,
   createStartBannerTexture,
 } from './BiomePropFactory.ts';
 import { TRACK_DEFINITIONS } from './TrackDefinitions.ts';
@@ -212,21 +213,18 @@ export class SplineRallyStage {
     roadMesh.castShadow = false;
     this.group.add(roadMesh);
 
-    // 2. Sculpted outer walls & embankments (Left indices 0..2, Right indices 6..8)
-    const wallColor =
-      def.id === 'winter'
-        ? 0xe8f2fb
-        : def.id === 'desert'
-          ? 0xd6a564
-          : 0x3b3528;
-    const wallRough = def.id === 'winter' ? 0.78 : def.id === 'desert' ? 0.92 : 0.86;
+    // 2. Sculpted outer walls & embankments with dedicated natural biome bank PBR textures (no sideways tire ruts!)
+    const bankPbr = createBiomeBankPbrTextures(def.id);
+    this.disposableTextures.push(bankPbr.albedoMap, bankPbr.normalMap);
+    const wallRough = def.id === 'winter' ? 0.72 : def.id === 'desert' ? 0.88 : 0.76;
     const wallMat = new THREE.MeshStandardMaterial({
-      color: wallColor,
-      map: texSet.albedoMap,
-      normalMap: texSet.normalMap,
-      normalScale: new THREE.Vector2(0.9, 0.9),
+      color: 0xffffff,
+      map: bankPbr.albedoMap,
+      normalMap: bankPbr.normalMap,
+      normalScale: new THREE.Vector2(1.25, 1.25),
       roughness: wallRough,
-      metalness: 0.02,
+      metalness: 0.03,
+      envMapIntensity: def.id === 'winter' ? 1.15 : def.id === 'mud_forest' ? 1.05 : 0.65,
     });
     this.disposableMaterials.push(wallMat);
 
@@ -409,29 +407,29 @@ export class SplineRallyStage {
     const overlayMat = new THREE.MeshPhysicalMaterial(
       isIce
         ? {
-            color: 0xaad9ff,
-            roughness: 0.06,
-            metalness: 0.12,
+            color: 0xbbe2ff,
+            roughness: 0.04,
+            metalness: 0.16,
             clearcoat: 1.0,
-            clearcoatRoughness: 0.04,
+            clearcoatRoughness: 0.02,
             reflectivity: 1.0,
-            envMapIntensity: 1.9,
+            envMapIntensity: 2.8,
             transparent: true,
-            opacity: 0.56,
+            opacity: 0.62,
             polygonOffset: true,
             polygonOffsetFactor: -2,
           }
         : {
-            // Reflecting water puddles on Mud Forest stage (mirror-low roughness!)
-            color: 0x1a2324,
-            roughness: 0.03,
-            metalness: 0.18,
+            // Mirror-smooth reflecting water puddles on Mud Forest stage
+            color: 0x162022,
+            roughness: 0.02,
+            metalness: 0.28,
             clearcoat: 1.0,
-            clearcoatRoughness: 0.02,
+            clearcoatRoughness: 0.015,
             reflectivity: 1.0,
-            envMapIntensity: 2.4,
+            envMapIntensity: 3.4,
             transparent: true,
-            opacity: 0.84,
+            opacity: 0.88,
             polygonOffset: true,
             polygonOffsetFactor: -2,
           }
@@ -675,19 +673,28 @@ export class SplineRallyStage {
 
       const trunkGeo = buildOrganicTrunkGeometry();
       const canopyGeo = buildOrganicConiferCanopyGeometry(isWinter);
-      const barkTex = createBarkTexture();
-      const foliageTex = createPineFoliageTexture(isWinter);
-      this.disposableTextures.push(barkTex, foliageTex);
+      const barkPbr = createBarkPbrTextures();
+      const foliagePbr = createPineFoliagePbrTextures(isWinter);
+      this.disposableTextures.push(
+        barkPbr.albedoMap,
+        barkPbr.normalMap,
+        foliagePbr.albedoMap,
+        foliagePbr.normalMap
+      );
 
       const trunkMat = new THREE.MeshStandardMaterial({
-        map: barkTex,
-        roughness: isWinter ? 0.88 : 0.78,
+        map: barkPbr.albedoMap,
+        normalMap: barkPbr.normalMap,
+        normalScale: new THREE.Vector2(1.3, 1.3),
+        roughness: isWinter ? 0.86 : 0.72,
         metalness: 0.02,
       });
       const canopyMat = new THREE.MeshStandardMaterial({
-        map: foliageTex,
+        map: foliagePbr.albedoMap,
+        normalMap: foliagePbr.normalMap,
+        normalScale: new THREE.Vector2(1.25, 1.25),
         vertexColors: true,
-        roughness: isWinter ? 0.78 : 0.72,
+        roughness: isWinter ? 0.72 : 0.64,
         metalness: 0.02,
       });
 
@@ -745,13 +752,15 @@ export class SplineRallyStage {
       // Desert Biome: organically displaced stratified sandstone boulders & desert scrub
       const rockCount = 165;
       const rockGeo = buildOrganicSandstoneRockGeometry();
-      const rockTex = createSandstoneTexture();
-      this.disposableTextures.push(rockTex);
+      const rockPbr = createSandstonePbrTextures();
+      this.disposableTextures.push(rockPbr.albedoMap, rockPbr.normalMap);
 
       const rockMat = new THREE.MeshStandardMaterial({
-        map: rockTex,
+        map: rockPbr.albedoMap,
+        normalMap: rockPbr.normalMap,
+        normalScale: new THREE.Vector2(1.4, 1.4),
         vertexColors: true,
-        roughness: 0.88,
+        roughness: 0.84,
         metalness: 0.04,
       });
       const scrubGeo = buildDesertScrubGeometry();
@@ -819,10 +828,11 @@ export class SplineRallyStage {
       this.group.add(rocks, scrubs);
     }
 
-    // Continuous 360-degree high-resolution displaced mountain range / canyon horizon ring
+    // Continuous 360-degree high-resolution PBR-textured mountain range / canyon horizon ring
     const horizon = buildMountainHorizonRing(def.id, 85, -35);
     this.disposableGeometries.push(horizon.geometry);
     this.disposableMaterials.push(horizon.material);
+    this.disposableTextures.push(...horizon.textures);
     this.group.add(horizon.mesh);
   }
 }

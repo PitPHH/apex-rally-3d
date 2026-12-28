@@ -1,6 +1,6 @@
 import type { CarControlInput } from '../physics/VehicleConfig.ts';
 
-type TouchAction = 'left' | 'right' | 'throttle' | 'brake' | 'handbrake';
+type TouchAction = 'left' | 'right' | 'throttle' | 'brake' | 'reverse' | 'handbrake';
 
 export type TiltPermissionResult = 'granted' | 'denied' | 'unsupported';
 
@@ -46,7 +46,7 @@ export function computeTiltSteer(
  * Multi-Touch iPhone Safari controls + optional DeviceOrientation Gyroscope steering.
  *
  * - Bottom-left: Large Left/Right steering pads with thumb-slide support (or live tilt indicator when Gyro is active)
- * - Bottom-right: Simultaneous Gas, Brake/Reverse, and Handbrake/Drift pedals
+ * - Bottom-right: Simultaneous Gas, Brake, dedicated Reverse (R), and Handbrake/Drift pedals
  * - Safe-Area padded for iPhone Notch / Dynamic Island / Home Bar
  */
 export class TouchControls {
@@ -55,6 +55,7 @@ export class TouchControls {
   private readonly tiltIndicatorEl: HTMLElement;
   private readonly tiltMarkerEl: HTMLElement;
   private readonly buttons: Map<TouchAction, HTMLButtonElement>;
+  private readonly onUserGesture?: () => void;
 
   private readonly activePointers = new Map<number, TouchAction>();
   private readonly isTouchDevice: boolean;
@@ -67,7 +68,8 @@ export class TouchControls {
   private readonly onGlobalPointerMoveBound: (e: PointerEvent) => void;
   private readonly onBlurBound: () => void;
 
-  constructor(parent: HTMLElement) {
+  constructor(parent: HTMLElement, onUserGesture?: () => void) {
+    this.onUserGesture = onUserGesture;
     this.isTouchDevice =
       typeof window !== 'undefined' &&
       (Boolean(window.matchMedia?.('(pointer: coarse)').matches) ||
@@ -97,11 +99,16 @@ export class TouchControls {
       </div>
 
       <div class="touch-right-zone" role="group" aria-label="Pedale">
-        <button id="touch-handbrake" class="touch-btn touch-drift-btn" type="button" data-action="handbrake" aria-label="Handbremse Drift">
-          <span>DRIFT</span>
-        </button>
+        <div class="touch-aux-row">
+          <button id="touch-reverse" class="touch-btn touch-reverse-btn" type="button" data-action="reverse" aria-label="Rückwärtsgang">
+            <span>R · RÜCKW</span>
+          </button>
+          <button id="touch-handbrake" class="touch-btn touch-drift-btn" type="button" data-action="handbrake" aria-label="Handbremse Drift">
+            <span>DRIFT</span>
+          </button>
+        </div>
         <div class="touch-pedals-row">
-          <button id="touch-brake" class="touch-btn touch-brake-btn" type="button" data-action="brake" aria-label="Bremse und Rückwärts">
+          <button id="touch-brake" class="touch-btn touch-brake-btn" type="button" data-action="brake" aria-label="Bremse">
             <span>BREMSE</span>
           </button>
           <button id="touch-throttle" class="touch-btn touch-gas-btn" type="button" data-action="throttle" aria-label="Gas geben">
@@ -121,6 +128,7 @@ export class TouchControls {
       ['right', this.root.querySelector<HTMLButtonElement>('#touch-right')!],
       ['throttle', this.root.querySelector<HTMLButtonElement>('#touch-throttle')!],
       ['brake', this.root.querySelector<HTMLButtonElement>('#touch-brake')!],
+      ['reverse', this.root.querySelector<HTMLButtonElement>('#touch-reverse')!],
       ['handbrake', this.root.querySelector<HTMLButtonElement>('#touch-handbrake')!],
     ]);
 
@@ -134,13 +142,28 @@ export class TouchControls {
         'pointerdown',
         (e: PointerEvent) => {
           e.preventDefault();
+          this.onUserGesture?.();
           this.activePointers.set(e.pointerId, action);
           this.syncButtonVisuals();
         },
         { passive: false }
       );
-      // Prevent iOS Safari native touch callout / double-tap zoom on rapid taps
-      btn.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
+      // Prevent iOS Safari native touch callout / double-tap zoom while still unlocking Web Audio
+      btn.addEventListener(
+        'touchstart',
+        (e) => {
+          e.preventDefault();
+          this.onUserGesture?.();
+        },
+        { passive: false }
+      );
+      btn.addEventListener(
+        'touchend',
+        () => {
+          this.onUserGesture?.();
+        },
+        { passive: true }
+      );
       btn.addEventListener('contextmenu', (e) => e.preventDefault());
     }
 
@@ -219,6 +242,7 @@ export class TouchControls {
     let right = false;
     let throttle = false;
     let brake = false;
+    let reverse = false;
     let handbrake = false;
 
     for (const action of this.activePointers.values()) {
@@ -226,10 +250,11 @@ export class TouchControls {
       else if (action === 'right') right = true;
       else if (action === 'throttle') throttle = true;
       else if (action === 'brake') brake = true;
+      else if (action === 'reverse') reverse = true;
       else if (action === 'handbrake') handbrake = true;
     }
 
-    const hasAnyTouch = left || right || throttle || brake || handbrake;
+    const hasAnyTouch = left || right || throttle || brake || reverse || handbrake;
     if (!hasAnyTouch && !this.tiltEnabled) {
       return null;
     }
@@ -243,6 +268,7 @@ export class TouchControls {
 
     if (throttle) override.throttle = 1;
     if (brake) override.brake = 1;
+    if (reverse) override.reverse = 1;
     if (handbrake) override.handbrake = true;
 
     return override;

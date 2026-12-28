@@ -1,8 +1,10 @@
 export interface CarControlInput {
   /** Accelerator pedal 0..1 */
   throttle: number;
-  /** Brake / Reverse pedal 0..1 */
+  /** Brake / auto-reverse pedal 0..1 */
   brake: number;
+  /** Dedicated reverse gear pedal 0..1 (optional, engages R immediately) */
+  reverse?: number;
   /** Steering input -1 (left) .. +1 (right) */
   steer: number;
   /** Handbrake engaged for drift initiation */
@@ -65,9 +67,9 @@ export const RALLY_CAR_CONFIG: VehicleConfig = {
   wheelRadiusM: 0.34,
   maxDriveForceN: 15800,
   maxBrakeForceN: 20500,
-  maxReverseForceN: 8200,
+  maxReverseForceN: 11200,
   maxForwardSpeedMs: 54.5, // ~196 km/h
-  maxReverseSpeedMs: 11.0, // ~40 km/h
+  maxReverseSpeedMs: 13.5, // ~49 km/h
   aeroDragCoeff: 0.42,
   lateralStiffness: 7.4,
   maxSteerAngleRad: (34 * Math.PI) / 180,

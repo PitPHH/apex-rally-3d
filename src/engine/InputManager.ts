@@ -53,6 +53,8 @@ export class InputManager {
       this.keysDown.has('KeyW') || this.keysDown.has('ArrowUp') ? 1 : 0;
     const brakeKey =
       this.keysDown.has('KeyS') || this.keysDown.has('ArrowDown') ? 1 : 0;
+    const reverseKey =
+      this.keysDown.has('KeyX') || this.keysDown.has('ShiftRight') ? 1 : 0;
     const leftKey =
       this.keysDown.has('KeyA') || this.keysDown.has('ArrowLeft') ? 1 : 0;
     const rightKey =
@@ -62,6 +64,7 @@ export class InputManager {
     const base: CarControlInput = {
       throttle: throttleKey,
       brake: brakeKey,
+      reverse: reverseKey,
       steer: rightKey - leftKey,
       handbrake: handbrakeKey,
     };
@@ -73,6 +76,7 @@ export class InputManager {
     return {
       throttle: this.touchOverride.throttle ?? base.throttle,
       brake: this.touchOverride.brake ?? base.brake,
+      reverse: this.touchOverride.reverse ?? base.reverse,
       steer: this.touchOverride.steer ?? base.steer,
       handbrake: this.touchOverride.handbrake ?? base.handbrake,
     };
